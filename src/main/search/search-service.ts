@@ -19,6 +19,39 @@ const RawCandidateSchema = z
 
 const RawResultsSchema = z.array(RawCandidateSchema)
 
+const PersonSearchSchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            target: z
+              .object({
+                id: z.union([z.string().min(1), z.number().int().positive()]),
+                title: z.string().min(1),
+                latin_title: z.string().nullable().optional(),
+                subtype: z.string().nullable().optional(),
+                url: z.string().nullable().optional(),
+                cover: z
+                  .object({
+                    large: z.object({ url: z.string().min(1) }).nullable().optional(),
+                    normal: z.object({ url: z.string().min(1) }).nullable().optional()
+                  })
+                  .nullable()
+                  .optional()
+              })
+              .passthrough()
+          })
+          .passthrough()
+      )
+      .optional()
+      .default([])
+  })
+  .passthrough()
+
+const PERSON_SEARCH_ROOT = 'https://m.douban.com/rexxar/api/v2/search/personage'
+const MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 MicroMessenger/8.0.40'
+
 export interface SearchPreviewMedia {
   previewId: string
   thumbnailUrl: string
@@ -27,6 +60,38 @@ export interface SearchPreviewMedia {
 export interface SearchServiceResult {
   candidates: SearchCandidate[]
   previews: SearchPreviewMedia[]
+}
+
+function canonicalCandidate(raw: z.infer<typeof RawCandidateSchema>): { type: 'movie' | 'person'; id: string; reference: string } | null {
+  if (raw.url) {
+    try {
+      const url = new URL(raw.url)
+      if (!url.username && !url.password && !url.port && (url.protocol === 'https:' || url.protocol === 'http:')) {
+        const host = url.hostname.toLowerCase()
+        let match: RegExpExecArray | null = null
+        if (host === 'movie.douban.com') {
+          match = /^\/subject\/(\d+)(?:\/|$)/.exec(url.pathname)
+          if (match && BigInt(match[1]) > 0n) return { type: 'movie', id: BigInt(match[1]).toString(), reference: `https://movie.douban.com/subject/${BigInt(match[1])}/` }
+          match = /^\/celebrity\/(\d+)(?:\/|$)/.exec(url.pathname)
+          if (match && BigInt(match[1]) > 0n) return { type: 'person', id: BigInt(match[1]).toString(), reference: `https://movie.douban.com/celebrity/${BigInt(match[1])}/` }
+        }
+        if (host === 'www.douban.com' || host === 'douban.com' || host === 'm.douban.com') {
+          match = /^\/personage\/(\d+)(?:\/|$)/.exec(url.pathname)
+          if (match && BigInt(match[1]) > 0n) return { type: 'person', id: BigInt(match[1]).toString(), reference: `https://www.douban.com/personage/${BigInt(match[1])}/` }
+        }
+      }
+    } catch {
+      // Fall back to type + ID only for recognized entity types below.
+    }
+  }
+  const id = String(raw.id)
+  if (!/^\d+$/.test(id) || BigInt(id) <= 0n) return null
+  const canonicalId = BigInt(id).toString()
+  if (raw.type === 'movie') return { type: 'movie', id: canonicalId, reference: `https://movie.douban.com/subject/${canonicalId}/` }
+  if (raw.type === 'celebrity' || raw.type === 'person' || raw.type === 'personage') {
+    return { type: 'person', id: canonicalId, reference: raw.type === 'celebrity' ? `https://movie.douban.com/celebrity/${canonicalId}/` : `https://www.douban.com/personage/${canonicalId}/` }
+  }
+  return null
 }
 
 function hostMatches(hostname: string, suffixes: string[]): boolean {
@@ -90,9 +155,9 @@ export class SearchService {
     const previews: SearchPreviewMedia[] = []
     const seen = new Set<string>()
     for (const raw of parsed) {
-      if (raw.type !== 'movie' && raw.type !== 'celebrity') continue
-      const id = String(raw.id)
-      const type = raw.type === 'movie' ? 'movie' : 'person'
+      const mapped = canonicalCandidate(raw)
+      if (!mapped) continue
+      const { id, type, reference } = mapped
       const key = `${type}:${id}`
       if (seen.has(key)) continue
       seen.add(key)
@@ -103,14 +168,96 @@ export class SearchService {
         title: raw.title.replace(/\s+/g, ' ').trim(),
         subtitle: raw.sub_title?.trim() || null,
         year: raw.year === null || raw.year === undefined || String(raw.year).trim() === '' ? null : String(raw.year).trim(),
-        reference: type === 'movie' ? `https://movie.douban.com/subject/${id}/` : `https://movie.douban.com/celebrity/${id}/`,
+        reference,
         previewId
       })
       candidates.push(candidate)
       if (raw.img && this.imageAllowed(raw.img)) previews.push({ previewId, thumbnailUrl: raw.img })
       if (candidates.length >= 30) break
     }
+    let people: SearchServiceResult = { candidates: [], previews: [] }
+    try {
+      people = await this.searchPeople(query)
+    } catch (error) {
+      // subject_suggest already produced usable results; supplemental people search may be
+      // unavailable independently. Only fail when neither source produced a candidate.
+      if (candidates.length === 0 && error instanceof AppError) throw error
+    }
+    const existingPeople = new Set(candidates.filter((candidate) => candidate.type === 'person').map((candidate) => `${candidate.title.toLowerCase()}|${(candidate.subtitle ?? '').toLowerCase()}`))
+    for (const candidate of people.candidates) {
+      const label = `${candidate.title.toLowerCase()}|${(candidate.subtitle ?? '').toLowerCase()}`
+      if (existingPeople.has(label)) continue
+      existingPeople.add(label)
+      candidates.push(candidate)
+    }
+    const knownPreviews = new Set(previews.map((preview) => preview.previewId))
+    for (const preview of people.previews) if (!knownPreviews.has(preview.previewId)) previews.push(preview)
     return { candidates, previews }
+  }
+
+  private async searchPeople(query: string): Promise<SearchServiceResult> {
+    const root = this.config.personSearchOrigin ?? PERSON_SEARCH_ROOT
+    const url = new URL(root)
+    url.searchParams.set('q', query)
+    url.searchParams.set('start', '0')
+    url.searchParams.set('count', '10')
+    const signal = AbortSignal.timeout(12_000)
+    const load = async (): Promise<Response> => {
+      const response = await this.network.fetch(url.toString(), {
+        signal,
+        headers: { accept: 'application/json', origin: url.origin, referer: `${url.origin}/search/`, 'user-agent': MOBILE_UA }
+      })
+      if (!response.ok) this.requestGate?.noteThrottle(response.status, undefined)
+      return response
+    }
+    let response: Response
+    try {
+      response = this.requestGate ? await this.requestGate.run(signal, load) : await load()
+    } catch (error) {
+      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+      throw new AppError(timedOut ? 'NETWORK_TIMEOUT' : 'NETWORK_ERROR', undefined, { cause: error })
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined)
+      throw new AppError(response.status === 403 || response.status === 418 || response.status === 429 ? 'ACCESS_RESTRICTED' : 'NETWORK_ERROR')
+    }
+    let parsed: z.infer<typeof PersonSearchSchema>
+    try {
+      parsed = PersonSearchSchema.parse(JSON.parse(await response.text()) as unknown)
+    } catch (error) {
+      throw new AppError('PARSE_FAILED', undefined, { cause: error })
+    }
+    const candidates: SearchCandidate[] = []
+    const previews: SearchPreviewMedia[] = []
+    const seen = new Set<string>()
+    for (const item of parsed.items) {
+      const target = item.target
+      if (target.subtype && target.subtype !== 'person') continue
+      const id = String(target.id)
+      if (!/^\d+$/.test(id) || seen.has(id)) continue
+      seen.add(id)
+      const previewId = `search-person-${id}`
+      candidates.push(SearchCandidateSchema.parse({
+        id,
+        type: 'person',
+        title: target.title.replace(/\s+/g, ' ').trim(),
+        subtitle: target.latin_title?.trim() || null,
+        year: null,
+        reference: `https://www.douban.com/personage/${id}/`,
+        previewId
+      }))
+      const cover = target.cover?.normal?.url || target.cover?.large?.url
+      if (cover && this.imageAllowed(cover)) previews.push({ previewId, thumbnailUrl: this.canonicalPreviewUrl(cover) })
+    }
+    return { candidates, previews }
+  }
+
+  private canonicalPreviewUrl(raw: string): string {
+    try {
+      const url = new URL(raw)
+      if (/^img\d+\.doubanio\.com$/i.test(url.hostname)) url.hostname = 'img1.doubanio.com'
+      return url.toString()
+    } catch { return raw }
   }
 
   private imageAllowed(raw: string): boolean {

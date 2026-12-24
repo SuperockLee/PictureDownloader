@@ -11,6 +11,7 @@ const JPEG = await readFile(join(ROOT, 'tests/fixtures/images/valid.jpg'))
 const DETAIL = await readFile(join(ROOT, 'tests/fixtures/person-detail.json'), 'utf8')
 const PAGE1 = await readFile(join(ROOT, 'tests/fixtures/person-photos-page1.json'), 'utf8')
 const PAGE2 = await readFile(join(ROOT, 'tests/fixtures/person-photos-page2.json'), 'utf8')
+const PERSONAGE_SEARCH_DETAIL = await readFile(join(ROOT, 'tests/fixtures/personage-search-detail.json'), 'utf8')
 
 interface Harness { app: ElectronApplication; page: Page; close(): Promise<void> }
 
@@ -19,11 +20,20 @@ async function startHarness(): Promise<Harness> {
   const server = createServer((request, response: ServerResponse) => {
     const url = new URL(request.url ?? '/', baseUrl)
     if (url.pathname === '/j/subject_suggest') {
+      if (url.searchParams.get('q') === '张艺谋') { response.writeHead(200, { 'content-type': 'application/json' }); response.end('[]'); return }
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify([
         { title: '银幕测试片', sub_title: 'Screen Test Movie', year: '1994', img: `${baseUrl}/view/photo/s/public/p9001.jpg`, id: '1292052', type: 'movie' },
         { title: '蒂姆·罗宾斯', sub_title: 'Tim Robbins', img: `${baseUrl}/view/photo/s/public/p17525.jpg`, id: '1054521', type: 'celebrity' }
       ]))
+      return
+    }
+    if (url.pathname === '/rexxar/api/v2/search/personage') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ items: url.searchParams.get('q') === '张艺谋' ? [{ target: {
+        id: '27260166', title: '张艺谋', latin_title: 'Yimou Zhang', subtype: 'person',
+        cover: { normal: { url: `${baseUrl}/view/photo/s/public/p27260166.jpg` } }
+      } }] : [] }))
       return
     }
     if (url.pathname === '/subject/1292052/') {
@@ -38,6 +48,12 @@ async function startHarness(): Promise<Harness> {
     }
     if (url.pathname === '/rexxar/api/v2/celebrity/1054521/photos') {
       response.writeHead(200, { 'content-type': 'application/json' }); response.end(url.searchParams.get('start') === '2' ? PAGE2 : PAGE1); return
+    }
+    if (url.pathname === '/rexxar/api/v2/celebrity/1054398/photos') {
+      response.writeHead(200, { 'content-type': 'application/json' }); response.end(url.searchParams.get('start') === '2' ? PAGE2 : PAGE1); return
+    }
+    if (url.pathname === '/rexxar/api/v2/personage/27260166') {
+      response.writeHead(200, { 'content-type': 'application/json' }); response.end(PERSONAGE_SEARCH_DETAIL); return
     }
     if (url.pathname.startsWith('/view/photo/')) {
       response.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': String(JPEG.length) }); response.end(JPEG); return
@@ -54,6 +70,7 @@ async function startHarness(): Promise<Harness> {
   await writeFile(configPath, JSON.stringify({
     detailOrigin: baseUrl, mobileApiOrigin: `${baseUrl}/rexxar/api/v2/movie`, mobileAssetOrigin: baseUrl,
     personApiOrigin: `${baseUrl}/rexxar/api/v2/celebrity`, personageApiOrigin: `${baseUrl}/rexxar/api/v2/personage`, searchOrigin: baseUrl,
+    personSearchOrigin: `${baseUrl}/rexxar/api/v2/search/personage`,
     allowedImageSuffixes: ['127.0.0.1'], allowedSourceSuffixes: ['127.0.0.1'], cookieDomainSuffixes: ['127.0.0.1'], fastDownloads: true
   }))
   const app = await electron.launch({ args: ['--no-sandbox', '.'], cwd: ROOT, env: { ...process.env, DOUBAN_TP_E2E: '1', DOUBAN_TP_E2E_CONFIG: configPath, DOUBAN_TP_E2E_USER_DATA: userData, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' } })
@@ -99,5 +116,20 @@ test('点击人物候选后自动解析该人物全部图片', async () => {
     await expect(harness.page.getByTestId('movie-info')).toContainText('蒂姆·罗宾斯')
     await expect(harness.page.getByTestId('total-image-count')).toContainText('3 张')
     await expect(harness.page.getByTestId('search-results')).toHaveCount(0)
+  } finally { await harness.close() }
+})
+
+test('影视联想无结果时使用人物搜索补全候选并可进入人物图片页', async () => {
+  const harness = await startHarness()
+  try {
+    await harness.page.getByTestId('movie-input').fill('张艺谋')
+    await harness.page.getByTestId('parse-button').click()
+    await expect(harness.page.getByTestId('search-results')).toBeVisible()
+    const candidate = harness.page.getByTestId('search-candidate-person-27260166')
+    await expect(candidate).toContainText('张艺谋')
+    await expect(candidate).toContainText('Yimou Zhang')
+    await candidate.click()
+    await expect(harness.page.getByTestId('movie-info')).toContainText('张艺谋')
+    await expect(harness.page.getByTestId('total-image-count')).toContainText('3 张')
   } finally { await harness.close() }
 })

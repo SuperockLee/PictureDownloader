@@ -232,6 +232,7 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
   const allImagesSelected = allGalleryImages.length > 0 && selectedInGallery === allGalleryImages.length
 
   const parseReference = async (value: string, displayValue = value): Promise<void> => {
+    const previousSearchResults = searchResults
     setInput(displayValue)
     setSearchResults(null)
     setParsing(true)
@@ -250,6 +251,7 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
           : `已找到《${(result as ParseMovieResult).movie.name}》，共 ${result.images.length} 张图片`
       message.success(successText)
     } catch (error) {
+      if (previousSearchResults) setSearchResults(previousSearchResults)
       message.error(error instanceof Error ? error.message : '解析失败')
     } finally {
       setParsing(false)

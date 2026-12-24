@@ -16,6 +16,7 @@ const config: RuntimeConfig = {
   personageApiOrigin: null,
   searchOrigin: null,
   albumApiOrigin: null,
+  personSearchOrigin: null,
   loginUrl: 'https://accounts.douban.com/passport/login',
   successUrlPattern: null,
   allowedImageSuffixes: ['doubanio.com', 'douban.com'],
