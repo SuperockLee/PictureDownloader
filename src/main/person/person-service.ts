@@ -9,10 +9,11 @@ import {
 import type { RuntimeConfig } from '../app/runtime-config'
 import { parseMobilePhotoPage } from '../douban/mobile-adapter'
 import type { NetworkClient } from '../network/types'
-import { parsePersonDetail } from './person-adapter'
+import { parsePersonDetail, parsePersonageDetail } from './person-adapter'
 import { normalizePersonInput } from './person-input'
 
 const DEFAULT_PERSON_API_ROOT = 'https://m.douban.com/rexxar/api/v2/celebrity'
+const DEFAULT_PERSONAGE_API_ROOT = 'https://m.douban.com/rexxar/api/v2/personage'
 const PAGE_SIZE = 50
 const PAGE_INTERVAL_MS = 600
 const MAX_PAGES = 400
@@ -40,20 +41,32 @@ export class PersonService {
     const root = this.config.personApiOrigin ?? DEFAULT_PERSON_API_ROOT
     const interval = this.config.fastDownloads ? 0 : PAGE_INTERVAL_MS
     let requested = false
-    const request = async (url: string, notFoundCode?: 'MOVIE_NOT_FOUND'): Promise<unknown> => {
+    let refererPath = `/movie/celebrity/${normalized.id}/`
+    const request = async (url: string, notFoundCode?: 'MOVIE_NOT_FOUND', path = refererPath): Promise<unknown> => {
       if (requested && interval > 0) await this.delay(interval)
       requested = true
-      return this.fetchJson(url, normalized.id, notFoundCode)
+      return this.fetchJson(url, path, notFoundCode)
     }
 
-    const detail = await request(`${root}/${normalized.id}`, 'MOVIE_NOT_FOUND')
-    const person = parsePersonDetail(detail, normalized.id, normalized.canonicalUrl)
+    let galleryId = normalized.id
+    let person: Person
+    if (normalized.kind === 'personage') {
+      const personageRoot = this.config.personageApiOrigin ?? DEFAULT_PERSONAGE_API_ROOT
+      const detail = await request(`${personageRoot}/${normalized.id}`, 'MOVIE_NOT_FOUND', `/personage/${normalized.id}/`)
+      const mapped = parsePersonageDetail(detail, normalized.canonicalUrl)
+      galleryId = mapped.celebrityId
+      refererPath = `/movie/celebrity/${galleryId}/`
+      person = mapped.person
+    } else {
+      const detail = await request(`${root}/${normalized.id}`, 'MOVIE_NOT_FOUND')
+      person = parsePersonDetail(detail, normalized.id, normalized.canonicalUrl)
+    }
     const images: MovieImage[] = []
     const seen = new Set<string>()
     let start = 0
     let total = Number.POSITIVE_INFINITY
     for (let page = 0; page < MAX_PAGES && start < total; page += 1) {
-      const payload = await request(`${root}/${normalized.id}/photos?start=${start}&count=${PAGE_SIZE}`)
+      const payload = await request(`${root}/${galleryId}/photos?start=${start}&count=${PAGE_SIZE}`)
       const collection = parseMobilePhotoPage(payload, 'still', { assetOrigin: this.config.mobileAssetOrigin })
       for (const image of collection.images) {
         if (seen.has(image.id)) continue
@@ -68,7 +81,7 @@ export class PersonService {
     return this.secureResult(person, images)
   }
 
-  private async fetchJson(url: string, personId: string, notFoundCode?: 'MOVIE_NOT_FOUND'): Promise<unknown> {
+  private async fetchJson(url: string, refererPath: string, notFoundCode?: 'MOVIE_NOT_FOUND'): Promise<unknown> {
     const requestOrigin = new URL(url).origin
     let lastError: unknown
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -80,7 +93,7 @@ export class PersonService {
             accept: 'application/json',
             'accept-language': 'zh-CN,zh;q=0.9',
             origin: requestOrigin,
-            referer: `${requestOrigin}/movie/celebrity/${personId}/`,
+            referer: `${requestOrigin}${refererPath}`,
             'user-agent': MOBILE_USER_AGENT
           }
         })

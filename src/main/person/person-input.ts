@@ -2,6 +2,7 @@ import { AppError } from '../../shared/errors'
 
 export interface NormalizedPersonInput {
   id: string
+  kind: 'celebrity' | 'personage'
   canonicalUrl: string
 }
 
@@ -18,7 +19,7 @@ export function normalizePersonInput(input: string): NormalizedPersonInput {
   if (!value || value.length > 2048) throw new AppError('INVALID_INPUT')
   if (/^\d+$/.test(value)) {
     const id = canonicalId(value)
-    return { id, canonicalUrl: `https://movie.douban.com/celebrity/${id}/` }
+    return { id, kind: 'celebrity', canonicalUrl: `https://movie.douban.com/celebrity/${id}/` }
   }
 
   let url: URL
@@ -34,7 +35,14 @@ export function normalizePersonInput(input: string): NormalizedPersonInput {
   let match: RegExpExecArray | null = null
   if (host === 'movie.douban.com') match = /^\/celebrity\/(\d+)(?:\/.*)?$/.exec(url.pathname)
   if (host === 'm.douban.com') match = /^\/movie\/celebrity\/(\d+)(?:\/.*)?$/.exec(url.pathname)
+  if (host === 'm.douban.com' || host === 'www.douban.com' || host === 'douban.com') {
+    const personageMatch = /^\/personage\/(\d+)(?:\/.*)?$/.exec(url.pathname)
+    if (personageMatch) {
+      const id = canonicalId(personageMatch[1])
+      return { id, kind: 'personage', canonicalUrl: `https://www.douban.com/personage/${id}/` }
+    }
+  }
   if (!match) throw new AppError('INVALID_INPUT')
   const id = canonicalId(match[1])
-  return { id, canonicalUrl: `https://movie.douban.com/celebrity/${id}/` }
+  return { id, kind: 'celebrity', canonicalUrl: `https://movie.douban.com/celebrity/${id}/` }
 }

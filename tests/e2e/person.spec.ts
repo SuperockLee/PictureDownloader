@@ -11,6 +11,7 @@ const JPEG = await readFile(join(ROOT, 'tests/fixtures/images/valid.jpg'))
 const DETAIL = await readFile(join(ROOT, 'tests/fixtures/person-detail.json'), 'utf8')
 const PAGE1 = await readFile(join(ROOT, 'tests/fixtures/person-photos-page1.json'), 'utf8')
 const PAGE2 = await readFile(join(ROOT, 'tests/fixtures/person-photos-page2.json'), 'utf8')
+const PERSONAGE_DETAIL = await readFile(join(ROOT, 'tests/fixtures/personage-detail.json'), 'utf8')
 
 interface Harness { app: ElectronApplication; page: Page; saveRoot: string; close(): Promise<void> }
 
@@ -22,6 +23,12 @@ async function startHarness(): Promise<Harness> {
       response.writeHead(200, { 'content-type': 'application/json' }); response.end(DETAIL); return
     }
     if (url.pathname === '/rexxar/api/v2/celebrity/1054521/photos') {
+      response.writeHead(200, { 'content-type': 'application/json' }); response.end(url.searchParams.get('start') === '2' ? PAGE2 : PAGE1); return
+    }
+    if (url.pathname === '/rexxar/api/v2/personage/27210551') {
+      response.writeHead(200, { 'content-type': 'application/json' }); response.end(PERSONAGE_DETAIL); return
+    }
+    if (url.pathname === '/rexxar/api/v2/celebrity/1004860/photos') {
       response.writeHead(200, { 'content-type': 'application/json' }); response.end(url.searchParams.get('start') === '2' ? PAGE2 : PAGE1); return
     }
     if (url.pathname.startsWith('/view/photo/')) {
@@ -42,7 +49,7 @@ async function startHarness(): Promise<Harness> {
   const configPath = join(baseDir, 'config.json')
   await mkdir(saveRoot, { recursive: true }); await mkdir(userData, { recursive: true })
   await writeFile(configPath, JSON.stringify({
-    personApiOrigin: `${baseUrl}/rexxar/api/v2/celebrity`, mobileAssetOrigin: baseUrl,
+    personApiOrigin: `${baseUrl}/rexxar/api/v2/celebrity`, personageApiOrigin: `${baseUrl}/rexxar/api/v2/personage`, mobileAssetOrigin: baseUrl,
     allowedImageSuffixes: ['127.0.0.1'], allowedSourceSuffixes: ['127.0.0.1'],
     cookieDomainSuffixes: ['127.0.0.1'], fastDownloads: true
   }))
@@ -108,5 +115,20 @@ test('人物模式支持移动端详情链接并分页解析全部图片', async
   try {
     await parsePerson(harness.page, 'https://m.douban.com/movie/celebrity/1054521/photos')
     await expect(harness.page.getByTestId('image-card-douban-2158216625')).toBeAttached()
+  } finally { await harness.close() }
+})
+
+test('人物模式支持新版 www.douban.com/personage 链接并按人物名直接保存', async () => {
+  const harness = await startHarness()
+  try {
+    await harness.page.getByTestId('movie-input').fill('https://www.douban.com/personage/27210551/')
+    await harness.page.getByTestId('parse-button').click()
+    await expect(harness.page.getByTestId('movie-info')).toContainText('奥黛丽·塔图')
+    await expect(harness.page.getByTestId('total-image-count')).toContainText('3 张')
+    await harness.page.getByTestId('pick-douban-2158216623').click()
+    await harness.page.getByTestId('choose-directory-button').click()
+    await harness.page.getByTestId('start-download-button').click()
+    await expect(harness.page.getByTestId('task-completed')).toBeVisible()
+    expect(await readdir(join(harness.saveRoot, '奥黛丽·塔图'))).toEqual(['p2158216623.jpg'])
   } finally { await harness.close() }
 })

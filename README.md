@@ -43,7 +43,7 @@ npm run dist
 ## 已实现能力
 
 - 严格规范化电影 ID 与 `movie.douban.com/subject/<id>/` 地址，拒绝其他主机与路径。
-- 支持 `movie.douban.com/celebrity/<id>/`、`m.douban.com/movie/celebrity/<id>/` 人物详情链接，自动进入人物模式并分页解析该人物全部图片；纯数字 ID 继续按电影 ID 处理，保持当前版本行为。
+- 支持 `movie.douban.com/celebrity/<id>/`、`m.douban.com/movie/celebrity/<id>/` 以及新版 `www.douban.com/personage/<id>/` 人物详情链接，自动进入人物模式并分页解析该人物全部图片；新版页面会通过豆瓣官方 `celebrity_id` 映射到完整图片库。纯数字 ID 继续按电影 ID 处理，保持当前版本行为。
 - 解析电影信息、JSON-LD/内嵌数据以及真实豆瓣照片列表；空分类返回 0 张。桌面详情页被 `sec.douban.com` 安全页拦截时，自动改用豆瓣官方移动站的影片、剧照、海报和壁纸公开接口，不执行或破解安全验证；图片统一使用同一豆瓣 CDN 的稳定 `img1` 原始对象地址，避开其他分片的错误重定向与临时拒绝。
 - 通过受限 `app-media://` 协议预览缩略图与大图，使用有容量上限的磁盘缓存，并携带豆瓣图片 CDN 所需的正常 Referer 请求头。
 - 流式写入应用专用 `.douban-tp-*.part` 临时文件并同步计算 SHA-256；JPEG、PNG、WebP、GIF 使用 `file-type` 与 Sharp 解码校验，豆瓣旧剧照实际返回的 BMP 使用独立结构校验器验证声明主体长度、DIB 头、调色板和像素数据，并允许豆瓣附加在 BMP 主体之后的元数据。

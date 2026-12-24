@@ -13,6 +13,7 @@ const config: RuntimeConfig = {
   mobileApiOrigin: null,
   mobileAssetOrigin: null,
   personApiOrigin: null,
+  personageApiOrigin: null,
   loginUrl: 'https://accounts.douban.com/passport/login',
   successUrlPattern: null,
   allowedImageSuffixes: ['doubanio.com', 'douban.com'],
@@ -73,5 +74,21 @@ describe('PersonService', () => {
     await expect(new PersonService(restricted, config).parsePerson('1054521')).rejects.toMatchObject({ code: 'ACCESS_RESTRICTED' })
     const malformed = new MockNetwork(() => new Response('{broken'))
     await expect(new PersonService(malformed, config).parsePerson('1054521')).rejects.toMatchObject({ code: 'PARSE_FAILED' })
+  })
+
+  it('resolves a new personage URL through celebrity_id and loads that person\'s complete gallery', async () => {
+    const delays: number[] = []
+    const network = new MockNetwork((url) => {
+      if (url === 'https://m.douban.com/rexxar/api/v2/personage/27210551') return new Response(fixture('personage-detail.json'))
+      if (url.includes('/celebrity/1004860/photos?start=0&count=50')) return new Response(fixture('person-photos-page1.json'))
+      if (url.includes('/celebrity/1004860/photos?start=2&count=50')) return new Response(fixture('person-photos-page2.json'))
+      throw new Error(`Unexpected URL ${url}`)
+    })
+    const result = await new PersonService(network, config, async (ms) => { delays.push(ms) }).parsePerson('https://www.douban.com/personage/27210551/')
+    expect(result.person).toMatchObject({ id: '1004860', name: '奥黛丽·塔图', detailUrl: 'https://www.douban.com/personage/27210551/' })
+    expect(result.images).toHaveLength(3)
+    expect(delays).toEqual([600, 600])
+    expect(network.requests[0].init?.headers?.referer).toBe('https://m.douban.com/personage/27210551/')
+    expect(network.requests[1].init?.headers?.referer).toBe('https://m.douban.com/movie/celebrity/1004860/')
   })
 })

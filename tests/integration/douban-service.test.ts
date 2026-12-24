@@ -14,6 +14,7 @@ const production: RuntimeConfig = {
   mobileApiOrigin: null,
   mobileAssetOrigin: null,
   personApiOrigin: null,
+  personageApiOrigin: null,
   loginUrl: 'https://accounts.douban.com/passport/login',
   successUrlPattern: null,
   allowedImageSuffixes: ['doubanio.com'],
