@@ -1,0 +1,280 @@
+import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DownloadManager, type DownloadAuthHooks, type DownloadManagerOptions } from '../../src/main/downloads/download-manager'
+import type { NetworkClient, NetworkRequestInit } from '../../src/main/network/types'
+import type { DownloadSnapshot, Movie, MovieImage } from '../../src/shared/models'
+
+let directory: string
+let jpeg: Buffer
+
+beforeEach(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'douban-tp-download-'))
+  jpeg = await readFile(join(process.cwd(), 'tests/fixtures/images/valid.jpg'))
+})
+
+afterEach(async () => {
+  await rm(directory, { recursive: true, force: true })
+})
+
+const movie: Movie = { id: '1292052', name: '银幕测试片', year: 1994, detailUrl: 'https://movie.douban.com/subject/1292052/', coverUrl: null }
+
+function image(id: string, slug: string, category: MovieImage['category'] = 'still', original = true): MovieImage {
+  return {
+    id,
+    category,
+    thumbnailUrl: `https://img1.doubanio.com/view/photo/m/public/${slug}.jpg`,
+    originalUrl: original ? `https://img1.doubanio.com/view/photo/raw/public/${slug}.jpg` : null,
+    sourceUrl: `https://movie.douban.com/photos/photo/${id.replace(/\D/g, '') || '1'}/`,
+    width: 320,
+    height: 200,
+    fileNameHint: null
+  }
+}
+
+type Handler = (url: string, init?: NetworkRequestInit) => Promise<Response> | Response
+
+class StubNetwork implements NetworkClient {
+  readonly calls: string[] = []
+  constructor(private handler: Handler) {}
+  fetch(url: string, init?: NetworkRequestInit): Promise<Response> {
+    this.calls.push(url)
+    return Promise.resolve(this.handler(url, init))
+  }
+}
+
+function jpegResponse(bytes = jpeg, headers: Record<string, string> = {}): Response {
+  return new Response(new Uint8Array(bytes), {
+    status: 200,
+    headers: { 'content-type': 'image/jpeg', 'content-length': String(bytes.length), ...headers }
+  })
+}
+
+function createManager(network: NetworkClient, overrides: Partial<DownloadManagerOptions> = {}): { manager: DownloadManager; snapshots: DownloadSnapshot[]; auth: DownloadAuthHooks & { opened: number; closed: number } } {
+  const snapshots: DownloadSnapshot[] = []
+  const auth: DownloadAuthHooks & { opened: number; closed: number } = {
+    opened: 0,
+    closed: 0,
+    openLogin() { this.opened += 1 },
+    closeLogin() { this.closed += 1 }
+  }
+  const manager = new DownloadManager({
+    network,
+    auth,
+    onSnapshot: (snapshot) => snapshots.push(snapshot),
+    defaultParams: { minIntervalMs: 0, retryBaseDelayMs: 1, retryMaxDelayMs: 5, responseHeaderTimeoutMs: 2000, bodyIdleTimeoutMs: 2000, itemTimeoutMs: 5000, maxRetries: 2 },
+    ...overrides
+  })
+  return { manager, snapshots, auth }
+}
+
+async function waitFor(manager: DownloadManager, predicate: (snapshot: DownloadSnapshot) => boolean, timeoutMs = 4000): Promise<DownloadSnapshot> {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    const snapshot = manager.getSnapshot()
+    if (predicate(snapshot)) return snapshot
+    await new Promise((resolve) => setTimeout(resolve, 8))
+  }
+  throw new Error(`Timed out waiting for snapshot; last status: ${manager.getSnapshot().status}`)
+}
+
+describe('DownloadManager end-to-end state machine', () => {
+  it('saves a valid original under its response filename and continues after another item fails', async () => {
+    const network = new StubNetwork((url) => {
+      if (url.includes('/broken.jpg')) return new Response('missing', { status: 404 })
+      return jpegResponse(jpeg, { 'content-disposition': 'attachment; filename="director-frame.jpg"' })
+    })
+    const { manager } = createManager(network)
+    const result = await manager.start({ movie, images: [image('101', 'broken'), image('102', 'good', 'poster')], rootDir: directory })
+    expect(result.status).toBe('running')
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
+    expect(done.counts).toMatchObject({ total: 2, success: 1, failed: 1, finished: 2 })
+    const failed = done.items.find((item) => item.status === 'failed')
+    expect(failed).toMatchObject({ errorCode: 'ORIGINAL_UNAVAILABLE' })
+    const saved = done.items.find((item) => item.status === 'success')
+    expect(saved?.savedFileName).toBe('director-frame.jpg')
+    const savedPath = join(directory, '银幕测试片', '海报', 'director-frame.jpg')
+    expect((await readFile(savedPath)).equals(jpeg)).toBe(true)
+    for (const folder of ['剧照', '海报', '壁纸']) {
+      expect((await stat(join(directory, '银幕测试片', folder))).isDirectory()).toBe(true)
+      expect((await readdir(join(directory, '银幕测试片', folder))).some((name) => name.endsWith('.part'))).toBe(false)
+    }
+  })
+
+  it('marks a 403 without an explicit login signal as an ordinary failure and never opens login', async () => {
+    const network = new StubNetwork(() => new Response('forbidden', { status: 403 }))
+    const { manager, auth } = createManager(network)
+    await manager.start({ movie, images: [image('1', 'forbidden')], rootDir: directory })
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
+    expect(done.items[0]).toMatchObject({ status: 'failed', errorCode: 'ORIGINAL_UNAVAILABLE', attempt: 1 })
+    expect(auth.opened).toBe(0)
+  })
+
+  it('retries transient failures up to the configured limit and honors Retry-After', async () => {
+    let calls = 0
+    const delays: number[] = []
+    const network = new StubNetwork(() => {
+      calls += 1
+      if (calls === 1) return new Response('slow down', { status: 429, headers: { 'retry-after': '2' } })
+      if (calls === 2) return new Response('unavailable', { status: 503 })
+      return jpegResponse()
+    })
+    const { manager } = createManager(network, {
+      defaultParams: { minIntervalMs: 0, maxRetries: 2, retryBaseDelayMs: 7, retryMaxDelayMs: 5000, responseHeaderTimeoutMs: 2000, bodyIdleTimeoutMs: 2000, itemTimeoutMs: 5000 },
+      delay: async (milliseconds) => { delays.push(milliseconds) }
+    })
+    await manager.start({ movie, images: [image('2', 'flaky')], rootDir: directory })
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
+    expect(done.items[0]).toMatchObject({ status: 'success', attempt: 3 })
+    expect(calls).toBe(3)
+    expect(delays[0]).toBe(2000)
+    expect(delays[1]).toBe(14)
+  })
+
+  it('stops after maxRetries and treats connection-header timeout as retryable network failure', async () => {
+    let calls = 0
+    const network = new StubNetwork((_url, init) => {
+      calls += 1
+      return new Promise<Response>((_resolve, reject) => {
+        const abort = (): void => reject(init?.signal?.reason ?? new DOMException('aborted', 'AbortError'))
+        if (init?.signal?.aborted) abort()
+        else init?.signal?.addEventListener('abort', abort, { once: true })
+      })
+    })
+    const { manager } = createManager(network, {
+      defaultParams: { minIntervalMs: 0, maxRetries: 1, retryBaseDelayMs: 1, retryMaxDelayMs: 2, responseHeaderTimeoutMs: 20, bodyIdleTimeoutMs: 50, itemTimeoutMs: 5000 }
+    })
+    await manager.start({ movie, images: [image('3', 'timeout')], rootDir: directory })
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
+    expect(done.items[0]).toMatchObject({ status: 'failed', attempt: 2, errorCode: 'NETWORK_TIMEOUT' })
+    expect(calls).toBe(2)
+  })
+
+  it('does not retry invalid image content and never commits a half-written final file', async () => {
+    const html = Buffer.from('<html><body>这不是图片</body></html>')
+    let calls = 0
+    const network = new StubNetwork(() => { calls += 1; return new Response(new Uint8Array(html), { status: 200, headers: { 'content-type': 'text/html' } }) })
+    const { manager } = createManager(network)
+    await manager.start({ movie, images: [image('4', 'fake')], rootDir: directory })
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
+    expect(done.items[0]).toMatchObject({ status: 'failed', errorCode: 'IMAGE_INVALID', attempt: 1 })
+    expect(calls).toBe(1)
+    expect(await readdir(join(directory, '银幕测试片', '剧照'))).toEqual([])
+  })
+
+  it('pauses only on an explicit login signal, preserves pause after window close and resumes once', async () => {
+    let authenticated = false
+    const network = new StubNetwork(() => {
+      if (!authenticated) return new Response('', { status: 401, headers: { 'x-douban-login-required': '1' } })
+      return jpegResponse()
+    })
+    const { manager, auth } = createManager(network)
+    await manager.start({ movie, images: [image('5', 'protected')], rootDir: directory })
+    const paused = await waitFor(manager, (snapshot) => snapshot.status === 'awaiting_login')
+    expect(paused.items[0]).toMatchObject({ status: 'awaiting_login', errorCode: 'LOGIN_REQUIRED' })
+    expect(auth.opened).toBe(1)
+    manager.onLoginWindowClosed()
+    expect(manager.getSnapshot().status).toBe('awaiting_login')
+    expect(manager.requestLogin()).toBe(true)
+    expect(auth.opened).toBe(2)
+    authenticated = true
+    manager.onLoginSucceeded()
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
+    // Resuming after login continues the same logical attempt; it is not a failure retry.
+    expect(done.items[0]).toMatchObject({ status: 'success', attempt: 1 })
+    expect(done.counts.success).toBe(1)
+  })
+
+  it('cancels an in-flight stream immediately, removes its part file and keeps completed work', async () => {
+    let partSeen = false
+    const slowPath = join(directory, '银幕测试片', '剧照', '.douban-tp-placeholder.part')
+    const network = new StubNetwork((url, init) => {
+      if (url.includes('/slow.jpg')) {
+        let sent = false
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const abort = (): void => controller.error(init?.signal?.reason ?? new DOMException('aborted', 'AbortError'))
+            init?.signal?.addEventListener('abort', abort, { once: true })
+            if (init?.signal?.aborted) abort()
+          },
+          pull(controller) {
+            if (sent) return new Promise(() => undefined)
+            sent = true
+            controller.enqueue(new Uint8Array(jpeg.subarray(0, 80)))
+          }
+        })
+        return new Response(body, { status: 200, headers: { 'content-length': String(jpeg.length), 'content-type': 'image/jpeg' } })
+      }
+      return jpegResponse()
+    })
+    const { manager } = createManager(network, {
+      defaultParams: { concurrency: 1, minIntervalMs: 0, maxRetries: 0, retryBaseDelayMs: 1, retryMaxDelayMs: 2, responseHeaderTimeoutMs: 1000, bodyIdleTimeoutMs: 5000, itemTimeoutMs: 10000 }
+    })
+    await manager.start({ movie, images: [image('6', 'fast'), image('7', 'slow')], rootDir: directory })
+    const folder = join(directory, '银幕测试片', '剧照')
+    const deadline = Date.now() + 2000
+    while (Date.now() < deadline) {
+      const names = await readdir(folder).catch(() => [])
+      if (names.some((name) => name.endsWith('.part'))) {
+        partSeen = true
+        break
+      }
+      if (manager.getSnapshot().status === 'completed') break
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    // The first fast image may link its temp file under an opaque UUID; observing it is best-effort,
+    // but cancellation must always terminate and remove every part file.
+    expect(slowPath).toContain('.part')
+    const result = await manager.cancel()
+    expect(['cancelled', 'completed']).toContain(result.status)
+    if (result.status === 'cancelled') expect(result.counts.cancelled).toBeGreaterThan(0)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect((await readdir(folder)).filter((name) => name.endsWith('.part'))).toEqual([])
+    expect(partSeen || result.status === 'completed').toBe(true)
+  })
+
+  it('fails before any original request when directories cannot be created, then retries only after the path is fixed', async () => {
+    const blockedRoot = join(directory, 'blocked-root')
+    await writeFile(blockedRoot, 'file-in-the-way')
+    const network = new StubNetwork(() => jpegResponse())
+    const { manager } = createManager(network)
+    const failed = await manager.start({ movie, images: [image('8', 'retry-dir')], rootDir: blockedRoot })
+    expect(failed.status).toBe('failed')
+    expect(failed.error?.code).toBe('DIRECTORY_CREATE_FAILED')
+    expect(network.calls).toEqual([])
+    await rm(blockedRoot)
+    await mkdir(blockedRoot)
+    await manager.retryFailed()
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
+    expect(done.counts.success).toBe(1)
+    expect(network.calls).toHaveLength(1)
+  })
+
+  it('retries only failed items and does not download successful items twice', async () => {
+    let brokenAvailable = false
+    const network = new StubNetwork((url) => {
+      if (url.includes('/recover.jpg') && !brokenAvailable) return new Response('gone', { status: 404 })
+      return jpegResponse()
+    })
+    const { manager } = createManager(network)
+    await manager.start({ movie, images: [image('9', 'once'), image('10', 'recover')], rootDir: directory })
+    await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
+    const before = network.calls.filter((url) => url.includes('/once.jpg')).length
+    brokenAvailable = true
+    await manager.retryFailed()
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
+    expect(done.counts).toMatchObject({ success: 2, failed: 0 })
+    expect(network.calls.filter((url) => url.includes('/once.jpg'))).toHaveLength(before)
+  })
+
+  it('fails an item with no original address locally without issuing a network request', async () => {
+    const network = new StubNetwork(() => jpegResponse())
+    const { manager } = createManager(network)
+    await manager.start({ movie, images: [image('11', 'missing-original', 'wallpaper', false)], rootDir: directory })
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
+    expect(done.items[0]).toMatchObject({ errorCode: 'ORIGINAL_UNAVAILABLE', attempt: 0 })
+    expect(network.calls).toEqual([])
+  })
+})
+

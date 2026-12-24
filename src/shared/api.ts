@@ -1,0 +1,29 @@
+import type {
+  AuthStatus,
+  DownloadSnapshot,
+  IpcResult,
+  ParseMovieResult,
+  SettingsPatch,
+  StartDownloadRequest,
+  UISettings
+} from './models'
+
+export interface DoubanTpApi {
+  parseMovie(input: string): Promise<IpcResult<ParseMovieResult>>
+  startDownload(request: StartDownloadRequest): Promise<IpcResult<DownloadSnapshot>>
+  cancelDownload(): Promise<IpcResult<DownloadSnapshot>>
+  retryFailed(): Promise<IpcResult<DownloadSnapshot>>
+  requestLogin(): Promise<IpcResult<boolean>>
+  openSaveDirectory(): Promise<IpcResult<boolean>>
+  chooseDirectory(): Promise<IpcResult<string | null>>
+  openSource(imageId: string): Promise<IpcResult<boolean>>
+  getSettings(): Promise<IpcResult<UISettings>>
+  updateSettings(patch: SettingsPatch): Promise<IpcResult<UISettings>>
+  getAuthStatus(): Promise<IpcResult<AuthStatus>>
+  logout(): Promise<IpcResult<AuthStatus>>
+  clearSession(): Promise<IpcResult<AuthStatus>>
+  getInitialSnapshot(): Promise<IpcResult<DownloadSnapshot>>
+  previewUrl(imageId: string, kind: 'thumbnail' | 'original'): string
+  onDownloadSnapshot(listener: (snapshot: DownloadSnapshot) => void): () => void
+  onAuthStatus(listener: (status: AuthStatus) => void): () => void
+}

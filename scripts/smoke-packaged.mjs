@@ -1,0 +1,37 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron as electron } from 'playwright'
+
+const root = process.cwd()
+const executablePath = join(root, 'release', 'win-unpacked', '豆瓣电影图片下载器.exe')
+const userData = await mkdtemp(join(tmpdir(), 'douban-tp-packaged-smoke-'))
+let app
+try {
+  app = await electron.launch({
+    executablePath,
+    // The repository's CI workspace ACL is intentionally not granted to AppContainer.
+    // This switch affects only the local smoke launcher; packaged BrowserWindow prefs stay intact.
+    args: ['--no-sandbox', `--user-data-dir=${userData}`],
+    env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' }
+  })
+  const page = await app.firstWindow()
+  await page.getByTestId('movie-input').waitFor({ timeout: 20_000 })
+  const runtime = await app.evaluate(({ app: electronApp }) => ({
+    isPackaged: electronApp.isPackaged,
+    version: electronApp.getVersion(),
+    executable: electronApp.getPath('exe'),
+    appPath: electronApp.getAppPath()
+  }))
+  if (!runtime.isPackaged || !runtime.appPath.includes('app.asar')) throw new Error(`Unexpected runtime: ${JSON.stringify(runtime)}`)
+  const sharpDecodedBytes = await app.evaluate(async ({ app: electronApp }) => {
+    const requireFromApp = process.getBuiltinModule('node:module').createRequire(`${electronApp.getAppPath()}/package.json`)
+    const sharp = requireFromApp('sharp')
+    return (await sharp({ create: { width: 2, height: 2, channels: 3, background: '#ffffff' } }).png().toBuffer()).length
+  })
+  if (!sharpDecodedBytes || sharpDecodedBytes < 20) throw new Error('Packaged Sharp native decoder did not produce PNG bytes')
+  console.log(JSON.stringify({ ok: true, title: await page.title(), sharpDecodedBytes, ...runtime }))
+} finally {
+  if (app) await app.close().catch(() => undefined)
+  await rm(userData, { recursive: true, force: true })
+}

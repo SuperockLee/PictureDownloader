@@ -1,0 +1,483 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  App as AntApp,
+  Button,
+  Checkbox,
+  Dropdown,
+  Empty,
+  Image,
+  Input,
+  Modal,
+  Progress,
+  Slider,
+  Spin,
+  Tooltip,
+  type MenuProps
+} from 'antd'
+import {
+  CheckOutlined,
+  ClearOutlined,
+  DownloadOutlined,
+  ExclamationCircleOutlined,
+  FolderOpenOutlined,
+  LinkOutlined,
+  LockOutlined,
+  LoginOutlined,
+  LogoutOutlined,
+  PictureOutlined,
+  ReloadOutlined,
+  SafetyCertificateOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  StopOutlined
+} from '@ant-design/icons'
+import type {
+  AuthStatus,
+  DownloadSnapshot,
+  DownloadTaskStatus,
+  ImageCategory,
+  MovieImage,
+  ParseMovieResult,
+  UISettings
+} from '../../shared/models'
+import { CATEGORY_LABELS, IMAGE_CATEGORIES } from '../../shared/models'
+
+const api = window.doubanTp
+
+const EMPTY_COUNTS: DownloadSnapshot['counts'] = {
+  total: 0,
+  waiting: 0,
+  downloading: 0,
+  retryWaiting: 0,
+  awaitingLogin: 0,
+  success: 0,
+  skipped: 0,
+  failed: 0,
+  cancelled: 0,
+  finished: 0
+}
+
+const IDLE_SNAPSHOT: DownloadSnapshot = {
+  version: 0,
+  taskId: null,
+  status: 'idle',
+  movie: null,
+  rootDir: null,
+  items: [],
+  counts: EMPTY_COUNTS,
+  concurrency: 2,
+  startedAt: null,
+  finishedAt: null,
+  error: null
+}
+
+const DEFAULT_SETTINGS: UISettings = { version: 1, recentDirectory: null, concurrency: 2, windowBounds: null }
+const DEFAULT_AUTH: AuthStatus = { state: 'not_logged_in', persistent: true, hasSavedSession: false, message: null }
+
+const STATUS_LABELS: Record<DownloadTaskStatus, string> = {
+  idle: '尚未开始',
+  running: '正在下载原图',
+  awaiting_login: '等待豆瓣登录',
+  cancelling: '正在取消任务',
+  completed: '下载完成',
+  partial_failure: '部分项目未完成',
+  failed: '任务无法开始',
+  cancelled: '任务已取消'
+}
+
+const AUTH_LABELS: Record<AuthStatus['state'], string> = {
+  not_logged_in: '豆瓣未登录',
+  logged_in: '豆瓣已登录',
+  login_required: '等待重新登录',
+  login_window_open: '登录窗口已打开',
+  session_not_persistent: '临时会话'
+}
+
+class ApiFailure extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message)
+  }
+}
+
+function unwrap<T>(result: { ok: true; value: T } | { ok: false; error: { code: string; message: string } }): T {
+  if (result.ok) return result.value
+  throw new ApiFailure(result.error.code, result.error.message)
+}
+
+function isActive(status: DownloadTaskStatus): boolean {
+  return status === 'running' || status === 'awaiting_login' || status === 'cancelling'
+}
+
+function categoryLabel(category: ImageCategory): string {
+  return CATEGORY_LABELS[category]
+}
+
+export default function App(): React.JSX.Element {
+  const { message } = AntApp.useApp()
+  const [input, setInput] = useState('')
+  const [parsed, setParsed] = useState<ParseMovieResult | null>(null)
+  const [parsing, setParsing] = useState(false)
+  const [activeCategory, setActiveCategory] = useState<ImageCategory>('still')
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [previewImage, setPreviewImage] = useState<MovieImage | null>(null)
+  const [previewOriginal, setPreviewOriginal] = useState(true)
+  const [settings, setSettings] = useState<UISettings>(DEFAULT_SETTINGS)
+  const [rootDir, setRootDir] = useState('')
+  const [snapshot, setSnapshot] = useState<DownloadSnapshot>(IDLE_SNAPSHOT)
+  const [auth, setAuth] = useState<AuthStatus>(DEFAULT_AUTH)
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    void Promise.all([api.getSettings(), api.getInitialSnapshot(), api.getAuthStatus()])
+      .then(([settingsResult, snapshotResult, authResult]) => {
+        if (!alive) return
+        const loadedSettings = unwrap(settingsResult)
+        const loadedSnapshot = unwrap(snapshotResult)
+        setSettings(loadedSettings)
+        setRootDir(loadedSnapshot.rootDir || loadedSettings.recentDirectory || '')
+        setSnapshot(loadedSnapshot)
+        setAuth(unwrap(authResult))
+        setReady(true)
+      })
+      .catch((error: unknown) => {
+        if (alive) message.error(error instanceof Error ? error.message : '应用初始化失败')
+      })
+    const unsubscribeSnapshot = api.onDownloadSnapshot((next) => setSnapshot(next))
+    const unsubscribeAuth = api.onAuthStatus((next) => setAuth(next))
+    return () => {
+      alive = false
+      unsubscribeSnapshot()
+      unsubscribeAuth()
+    }
+  }, [message])
+
+  const taskActive = isActive(snapshot.status)
+  const imagesByCategory = useMemo(() => {
+    const grouped: Record<ImageCategory, MovieImage[]> = { still: [], poster: [], wallpaper: [] }
+    for (const image of parsed?.images ?? []) grouped[image.category].push(image)
+    return grouped
+  }, [parsed])
+  const visibleImages = parsed ? imagesByCategory[activeCategory] : []
+  const selectedInCategory = visibleImages.filter((image) => selected.has(image.id)).length
+  const allInCategorySelected = visibleImages.length > 0 && selectedInCategory === visibleImages.length
+
+  const handleParse = async (): Promise<void> => {
+    if (!input.trim()) {
+      message.warning('请粘贴豆瓣电影详情页链接或输入电影 ID')
+      return
+    }
+    setParsing(true)
+    try {
+      const result = unwrap(await api.parseMovie(input))
+      setParsed(result)
+      setSelected(new Set())
+      setPreviewImage(null)
+      setSnapshot(IDLE_SNAPSHOT)
+      setActiveCategory('still')
+      message.success(`已找到《${result.movie.name}》，共 ${result.images.length} 张图片`)
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '解析失败')
+    } finally {
+      setParsing(false)
+    }
+  }
+
+  const toggleImage = (imageId: string, checked: boolean): void => {
+    setSelected((current) => {
+      const next = new Set(current)
+      if (checked) next.add(imageId)
+      else next.delete(imageId)
+      return next
+    })
+  }
+
+  const toggleCategory = (checked: boolean): void => {
+    setSelected((current) => {
+      const next = new Set(current)
+      for (const image of visibleImages) {
+        if (checked) next.add(image.id)
+        else next.delete(image.id)
+      }
+      return next
+    })
+  }
+
+  const chooseDirectory = async (): Promise<void> => {
+    try {
+      const chosen = unwrap(await api.chooseDirectory())
+      if (chosen) {
+        setRootDir(chosen)
+        setSettings((current) => ({ ...current, recentDirectory: chosen }))
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '无法选择目录')
+    }
+  }
+
+  const updateConcurrency = async (value: number): Promise<void> => {
+    setSettings((current) => ({ ...current, concurrency: value }))
+    try {
+      const updated = unwrap(await api.updateSettings({ concurrency: value }))
+      setSettings(updated)
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '设置保存失败')
+    }
+  }
+
+  const startDownload = async (): Promise<void> => {
+    if (!parsed) return
+    if (!rootDir) {
+      message.warning('请先选择保存目录')
+      return
+    }
+    if (!selected.size) {
+      message.warning('请至少选择一张图片')
+      return
+    }
+    try {
+      const next = unwrap(await api.startDownload({ imageIds: [...selected], rootDir, concurrency: settings.concurrency }))
+      setSnapshot(next)
+      if (next.status === 'failed' && next.error) message.error(next.error.message)
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '无法开始下载')
+    }
+  }
+
+  const cancelDownload = async (): Promise<void> => {
+    try {
+      setSnapshot(unwrap(await api.cancelDownload()))
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '取消失败')
+    }
+  }
+
+  const retryFailed = async (): Promise<void> => {
+    try {
+      setSnapshot(unwrap(await api.retryFailed()))
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '重试失败')
+    }
+  }
+
+  const requestLogin = async (): Promise<void> => {
+    try {
+      unwrap(await api.requestLogin())
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '无法打开登录窗口')
+    }
+  }
+
+  const openDirectory = async (): Promise<void> => {
+    try {
+      const opened = unwrap(await api.openSaveDirectory())
+      if (!opened) message.warning('保存目录尚未创建')
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '无法打开保存目录')
+    }
+  }
+
+  const openSource = async (image: MovieImage): Promise<void> => {
+    try {
+      unwrap(await api.openSource(image.id))
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '无法打开来源页面')
+    }
+  }
+
+  const handleAuthCommand = async (command: 'logout' | 'clear'): Promise<void> => {
+    try {
+      const next = command === 'logout' ? unwrap(await api.logout()) : unwrap(await api.clearSession())
+      setAuth(next)
+      if (command === 'logout') message.success('已退出豆瓣登录并清除本机会话')
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '会话操作失败')
+    }
+  }
+
+  const authMenu: MenuProps['items'] = [
+    { key: 'status', disabled: true, label: auth.persistent ? (auth.hasSavedSession ? '会话已加密保存' : '暂无已保存会话') : '本次登录不会持久保存' },
+    { type: 'divider' },
+    { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', disabled: auth.state === 'not_logged_in' },
+    { key: 'clear', icon: <ClearOutlined />, label: '清除会话并重新登录' }
+  ]
+
+  const failedItems = snapshot.items.filter((item) => item.status === 'failed')
+  const progressPercent = snapshot.counts.total ? Math.round((snapshot.counts.finished / snapshot.counts.total) * 100) : 0
+  const previewUrl = previewImage ? api.previewUrl(previewImage.id, previewOriginal && previewImage.originalUrl ? 'original' : 'thumbnail') : ''
+  const canRetry = snapshot.status === 'partial_failure' || snapshot.status === 'failed'
+
+  if (!ready) {
+    return <div className="boot-screen"><div className="boot-mark">D</div><Spin size="large" /><span>正在准备影像工作台…</span></div>
+  }
+
+  return (
+    <div className="app-frame">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark">D</div>
+          <div><div className="brand-name">银幕拾光</div><div className="brand-sub">DOUBAN ORIGINAL ARCHIVE</div></div>
+        </div>
+        <div className="topbar-right">
+          <span className="local-note"><LockOutlined /> 原图直存 · 本地处理</span>
+          <Dropdown
+            menu={{ items: authMenu, onClick: ({ key }) => { if (key === 'logout' || key === 'clear') void handleAuthCommand(key) } }}
+            trigger={['click']}
+          >
+            <button className={`auth-pill auth-${auth.state}`} data-testid="auth-status"><SafetyCertificateOutlined /><span>{AUTH_LABELS[auth.state]}</span></button>
+          </Dropdown>
+        </div>
+      </header>
+
+      <main className="main-shell">
+        <section className={`hero ${parsed ? 'hero-compact' : ''}`}>
+          <div className="hero-copy">
+            <div className="eyebrow"><span /> FILM STILLS, KEPT FOREVER</div>
+            <h1>{parsed ? '继续挑选你的画面。' : '把银幕上的光，留在本地。'}</h1>
+            {!parsed && <p>粘贴一部豆瓣电影的链接或 ID，浏览剧照、海报与壁纸，按原始文件名保存真正的原图。</p>}
+          </div>
+          <div className="search-row">
+            <div className="search-box">
+              <SearchOutlined className="search-icon" />
+              <Input variant="borderless" size="large" data-testid="movie-input" value={input} onChange={(event) => setInput(event.target.value)} onPressEnter={() => void handleParse()} disabled={taskActive} placeholder="粘贴豆瓣电影链接，或直接输入电影 ID" aria-label="豆瓣电影链接或 ID" />
+            </div>
+            <Button type="primary" size="large" className="parse-button" data-testid="parse-button" icon={<SearchOutlined />} loading={parsing} disabled={taskActive} onClick={() => void handleParse()}>解析影片</Button>
+          </div>
+          {parsed && (
+            <div className="movie-strip" data-testid="movie-info">
+              <div className="movie-emblem"><span>{parsed.movie.name.slice(0, 1)}</span></div>
+              <div className="movie-title-block">
+                <div className="movie-kicker">DOUBAN SUBJECT · {parsed.movie.id}</div>
+                <h2>{parsed.movie.name}</h2>
+                <div className="movie-meta">{parsed.movie.year && <span>{parsed.movie.year}</span>}<span>{parsed.images.length} 张图片</span><span>仅下载原图</span></div>
+              </div>
+              <button className="source-link" onClick={() => { const first = parsed.images[0]; if (first) void openSource(first) }}><LinkOutlined /> 来源页面</button>
+            </div>
+          )}
+        </section>
+
+        {!parsed ? (
+          <section className="landing-grid">
+            <div className="steps-panel">
+              <div className="section-label">HOW IT WORKS</div>
+              <h2>三步，把喜欢的画面收进文件夹。</h2>
+              <div className="steps">
+                <div className="step-card"><span className="step-no">01</span><div><strong>解析电影</strong><p>支持详情页链接与纯数字电影 ID，只访问豆瓣电影官方域名。</p></div></div>
+                <div className="step-card"><span className="step-no">02</span><div><strong>按类挑选</strong><p>剧照、海报、壁纸分开展示，点击即可看大图与原始尺寸。</p></div></div>
+                <div className="step-card"><span className="step-no">03</span><div><strong>原图入库</strong><p>流式校验并安全命名，重复图片跳过，同名图片自动编号。</p></div></div>
+              </div>
+            </div>
+            <div className="poster-composition" aria-hidden="true">
+              <div className="poster-card poster-a"><span>STILL 01</span><div className="sun-disc" /></div>
+              <div className="poster-card poster-b"><span>POSTER</span><div className="horizon" /></div>
+              <div className="poster-card poster-c"><span>WALLPAPER</span><div className="light-beam" /></div>
+              <div className="composition-caption">THREE COLLECTIONS · ONE FILM</div>
+            </div>
+          </section>
+        ) : (
+          <div className={`workspace ${snapshot.status !== 'idle' ? 'with-status' : ''}`}>
+            <section className="gallery-panel">
+              <div className="gallery-head">
+                <div className="category-tabs" role="tablist" aria-label="图片分类">
+                  {IMAGE_CATEGORIES.map((category) => (
+                    <button key={category} role="tab" aria-selected={activeCategory === category} data-testid={`tab-${category}`} className={`category-tab ${activeCategory === category ? 'active' : ''}`} onClick={() => setActiveCategory(category)}>
+                      <span>{categoryLabel(category)}</span><b>{imagesByCategory[category].length}</b>
+                    </button>
+                  ))}
+                </div>
+                <label className="select-all">
+                  <Checkbox checked={allInCategorySelected} indeterminate={selectedInCategory > 0 && !allInCategorySelected} disabled={visibleImages.length === 0 || taskActive} onChange={(event) => toggleCategory(event.target.checked)}>
+                    {allInCategorySelected ? '取消本类' : '全选本类'}
+                  </Checkbox>
+                </label>
+              </div>
+
+              {visibleImages.length ? (
+                <div className="image-grid" data-testid="image-grid">
+                  {visibleImages.map((image, index) => {
+                    const isSelected = selected.has(image.id)
+                    return (
+                      <article key={image.id} className={`image-card ${isSelected ? 'selected' : ''}`} data-testid={`image-card-${image.id}`}>
+                        <button className="image-stage" aria-label={`查看 ${image.id} 大图`} onClick={() => { setPreviewImage(image); setPreviewOriginal(true) }}>
+                          <Image src={api.previewUrl(image.id, 'thumbnail')} alt={`${categoryLabel(image.category)} ${index + 1}`} preview={false} fallback="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='100%25' height='100%25' fill='%23e7e0d3'/%3E%3C/svg%3E" />
+                          {!image.originalUrl && <span className="no-original">原图地址缺失</span>}
+                          <span className="view-hint"><PictureOutlined /> 查看大图</span>
+                        </button>
+                        <div className="image-info">
+                          <button className={`pick-button ${isSelected ? 'picked' : ''}`} data-testid={`pick-${image.id}`} disabled={taskActive} onClick={() => toggleImage(image.id, !isSelected)} aria-pressed={isSelected}>
+                            {isSelected ? <CheckOutlined /> : null}<span>{isSelected ? '已选' : '选择'}</span>
+                          </button>
+                          <div className="dimensions">{image.width && image.height ? `${image.width} × ${image.height}` : '原始尺寸待下载校验'}</div>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="empty-category" data-testid={`empty-${activeCategory}`}>
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`这个分类暂时没有${categoryLabel(activeCategory)}（0 张图片）`} />
+                </div>
+              )}
+            </section>
+
+            {snapshot.status !== 'idle' && (
+              <aside className="task-panel" data-testid="task-panel">
+                <div className="task-heading"><div><div className="section-label">DOWNLOAD DESK</div><h3>{STATUS_LABELS[snapshot.status]}</h3></div><span className={`status-orb status-${snapshot.status}`} /></div>
+                {snapshot.error && <div className="task-alert" role="alert"><ExclamationCircleOutlined /><span>{snapshot.error.message}</span></div>}
+                {snapshot.status === 'awaiting_login' && <div className="login-callout" data-testid="login-required-banner"><LockOutlined /><div><strong>豆瓣要求登录</strong><p>请在独立窗口中完成登录。关闭窗口后任务仍会保留，可稍后继续。</p></div></div>}
+                <div className="progress-block">
+                  <div className="progress-top"><span>总体进度</span><strong>{progressPercent}%</strong></div>
+                  <Progress percent={progressPercent} showInfo={false} strokeColor="#b84f32" trailColor="#e9e3d7" />
+                  <div className="progress-detail">已完成 {snapshot.counts.finished} / {snapshot.counts.total}</div>
+                </div>
+                <div className="count-grid">
+                  <div><b data-testid="count-success">{snapshot.counts.success}</b><span>成功</span></div>
+                  <div><b data-testid="count-skipped">{snapshot.counts.skipped}</b><span>跳过</span></div>
+                  <div className={snapshot.counts.failed ? 'has-failure' : ''}><b data-testid="count-failed">{snapshot.counts.failed}</b><span>失败</span></div>
+                  <div><b>{snapshot.counts.cancelled}</b><span>取消</span></div>
+                </div>
+                {(snapshot.counts.downloading > 0 || snapshot.counts.retryWaiting > 0) && <div className="live-note"><Spin size="small" /><span>{snapshot.counts.downloading} 张正在获取{snapshot.counts.retryWaiting ? ` · ${snapshot.counts.retryWaiting} 张等待重试` : ''}</span></div>}
+                {failedItems.length > 0 && <div className="failed-list"><div className="failed-title">未完成项目</div>{failedItems.map((item) => <div className="failed-row" key={item.id}><span>{categoryLabel(item.category)} · {item.title}</span><small>{item.errorMessage || '下载失败'}</small></div>)}</div>}
+                <div className="task-actions">
+                  {snapshot.status === 'awaiting_login' && <Button type="primary" icon={<LoginOutlined />} data-testid="relogin-button" onClick={() => void requestLogin()}>重新登录</Button>}
+                  {taskActive && snapshot.status !== 'cancelling' && <Button danger icon={<StopOutlined />} data-testid="cancel-button" onClick={() => void cancelDownload()}>取消任务</Button>}
+                  {canRetry && (failedItems.length > 0 || snapshot.status === 'failed') && <Button type="primary" icon={<ReloadOutlined />} data-testid="retry-button" onClick={() => void retryFailed()}>重试失败项</Button>}
+                  {snapshot.status !== 'running' && snapshot.status !== 'cancelling' && snapshot.movie && <Button icon={<FolderOpenOutlined />} data-testid="open-directory-button" onClick={() => void openDirectory()}>打开保存目录</Button>}
+                </div>
+                {snapshot.status === 'completed' && <div className="task-success" data-testid="task-completed"><CheckOutlined /> 原图已安全保存到本地。</div>}
+              </aside>
+            )}
+          </div>
+        )}
+      </main>
+
+      {parsed && (
+        <footer className="action-dock">
+          <div className="dock-inner">
+            <div className="dock-selection"><span className="selection-count" data-testid="selected-count">{selected.size}</span><div><strong>已选图片</strong><small>只保存原图，不使用缩略图替代</small></div></div>
+            <div className="dock-divider" />
+            <div className="dock-directory">
+              <div className="directory-copy"><span><FolderOpenOutlined /> 保存到</span><Tooltip title={rootDir || '尚未选择目录'}><strong data-testid="save-directory">{rootDir || '请选择保存目录'}</strong></Tooltip></div>
+              <Button data-testid="choose-directory-button" disabled={taskActive} onClick={() => void chooseDirectory()}>选择目录</Button>
+            </div>
+            <div className="dock-settings"><SettingOutlined /><span>并发</span><Slider min={1} max={4} value={settings.concurrency} disabled={taskActive} onChange={(value: number) => setSettings((current) => ({ ...current, concurrency: value }))} onChangeComplete={(value: number) => void updateConcurrency(value)} style={{ width: 74, margin: '0 4px' }} tooltip={{ formatter: (value) => `${value} 路` }} /><b>{settings.concurrency}</b></div>
+            <Button type="primary" size="large" className="download-button" data-testid="start-download-button" icon={<DownloadOutlined />} loading={snapshot.status === 'cancelling'} disabled={taskActive || selected.size === 0 || !rootDir} onClick={() => void startDownload()}>下载所选原图</Button>
+          </div>
+        </footer>
+      )}
+
+      <Modal open={previewImage !== null} onCancel={() => setPreviewImage(null)} footer={null} width={980} centered destroyOnHidden className="preview-modal" title={previewImage ? `${categoryLabel(previewImage.category)} · ${previewImage.id}` : ''}>
+        {previewImage && (
+          <div className="preview-layout" data-testid="preview-modal">
+            <div className="preview-canvas"><img key={previewUrl} src={previewUrl} alt="大图预览" onError={() => { if (previewOriginal) setPreviewOriginal(false) }} /></div>
+            <div className="preview-meta">
+              <div><span>原始尺寸</span><strong>{previewImage.width && previewImage.height ? `${previewImage.width} × ${previewImage.height}` : '下载后自动校验'}</strong></div>
+              <div><span>当前预览</span><strong>{previewOriginal && previewImage.originalUrl ? '原图' : '缩略图'}</strong></div>
+              <Button icon={<LinkOutlined />} onClick={() => void openSource(previewImage)}>打开豆瓣来源页面</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  )
+}

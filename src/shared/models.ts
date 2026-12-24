@@ -1,0 +1,230 @@
+import { z } from 'zod'
+
+export const IMAGE_CATEGORIES = ['still', 'poster', 'wallpaper'] as const
+export const ImageCategorySchema = z.enum(IMAGE_CATEGORIES)
+export type ImageCategory = z.infer<typeof ImageCategorySchema>
+
+export const CATEGORY_LABELS: Record<ImageCategory, string> = {
+  still: '剧照',
+  poster: '海报',
+  wallpaper: '壁纸'
+}
+
+export const MovieImageSchema = z
+  .object({
+    id: z.string().min(1).max(256),
+    category: ImageCategorySchema,
+    thumbnailUrl: z.string().min(1),
+    originalUrl: z.string().min(1).nullable(),
+    sourceUrl: z.string().min(1),
+    width: z.number().int().positive().nullable(),
+    height: z.number().int().positive().nullable(),
+    fileNameHint: z.string().max(1024).nullable().default(null)
+  })
+  .strict()
+export type MovieImage = z.infer<typeof MovieImageSchema>
+
+export const MovieSchema = z
+  .object({
+    id: z.string().regex(/^\d+$/),
+    name: z.string().min(1).max(256),
+    year: z.number().int().min(1800).max(2300).nullable(),
+    detailUrl: z.string().min(1),
+    coverUrl: z.string().min(1).nullable().default(null)
+  })
+  .strict()
+export type Movie = z.infer<typeof MovieSchema>
+
+export const ParseMovieResultSchema = z
+  .object({ movie: MovieSchema, images: z.array(MovieImageSchema).max(20000) })
+  .strict()
+export type ParseMovieResult = z.infer<typeof ParseMovieResultSchema>
+
+export const ItemStatusSchema = z.enum([
+  'waiting',
+  'downloading',
+  'retry_wait',
+  'awaiting_login',
+  'success',
+  'skipped',
+  'failed',
+  'cancelled'
+])
+export type DownloadItemStatus = z.infer<typeof ItemStatusSchema>
+
+export const TaskStatusSchema = z.enum([
+  'idle',
+  'running',
+  'awaiting_login',
+  'cancelling',
+  'completed',
+  'partial_failure',
+  'failed',
+  'cancelled'
+])
+export type DownloadTaskStatus = z.infer<typeof TaskStatusSchema>
+
+export const ErrorCodeSchema = z.enum([
+  'INVALID_INPUT',
+  'MOVIE_NOT_FOUND',
+  'PARSE_FAILED',
+  'NETWORK_TIMEOUT',
+  'NETWORK_ERROR',
+  'LOGIN_REQUIRED',
+  'ORIGINAL_UNAVAILABLE',
+  'IMAGE_INVALID',
+  'DIRECTORY_CREATE_FAILED',
+  'FILE_CONFLICT',
+  'WRITE_FAILED',
+  'CANCELLED',
+  'INTERNAL_ERROR'
+])
+export type AppErrorCode = z.infer<typeof ErrorCodeSchema>
+
+export const DownloadItemSchema = z
+  .object({
+    id: z.string(),
+    imageId: z.string(),
+    category: ImageCategorySchema,
+    title: z.string(),
+    status: ItemStatusSchema,
+    attempt: z.number().int().min(0),
+    savedFileName: z.string().nullable(),
+    size: z.number().int().nonnegative().nullable(),
+    errorCode: ErrorCodeSchema.nullable(),
+    errorMessage: z.string().nullable()
+  })
+  .strict()
+export type DownloadItem = z.infer<typeof DownloadItemSchema>
+
+export const DownloadCountsSchema = z
+  .object({
+    total: z.number().int().nonnegative(),
+    waiting: z.number().int().nonnegative(),
+    downloading: z.number().int().nonnegative(),
+    retryWaiting: z.number().int().nonnegative(),
+    awaitingLogin: z.number().int().nonnegative(),
+    success: z.number().int().nonnegative(),
+    skipped: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+    cancelled: z.number().int().nonnegative(),
+    finished: z.number().int().nonnegative()
+  })
+  .strict()
+export type DownloadCounts = z.infer<typeof DownloadCountsSchema>
+
+export const DownloadTaskErrorSchema = z
+  .object({ code: ErrorCodeSchema, message: z.string(), stage: z.string().nullable() })
+  .strict()
+
+export const DownloadSnapshotSchema = z
+  .object({
+    version: z.number().int().nonnegative(),
+    taskId: z.string().nullable(),
+    status: TaskStatusSchema,
+    movie: MovieSchema.nullable(),
+    rootDir: z.string().nullable(),
+    items: z.array(DownloadItemSchema),
+    counts: DownloadCountsSchema,
+    concurrency: z.number().int().min(1).max(4),
+    startedAt: z.number().nullable(),
+    finishedAt: z.number().nullable(),
+    error: DownloadTaskErrorSchema.nullable()
+  })
+  .strict()
+export type DownloadSnapshot = z.infer<typeof DownloadSnapshotSchema>
+
+export const AuthStateSchema = z.enum([
+  'not_logged_in',
+  'logged_in',
+  'login_required',
+  'login_window_open',
+  'session_not_persistent'
+])
+export type AuthState = z.infer<typeof AuthStateSchema>
+
+export const AuthStatusSchema = z
+  .object({
+    state: AuthStateSchema,
+    persistent: z.boolean(),
+    hasSavedSession: z.boolean(),
+    message: z.string().nullable()
+  })
+  .strict()
+export type AuthStatus = z.infer<typeof AuthStatusSchema>
+
+export const WindowBoundsSchema = z
+  .object({
+    x: z.number().int(),
+    y: z.number().int(),
+    width: z.number().int().min(800),
+    height: z.number().int().min(560)
+  })
+  .strict()
+
+export const UISettingsSchema = z
+  .object({
+    version: z.literal(1).default(1),
+    recentDirectory: z.string().max(4096).nullable().default(null),
+    concurrency: z.number().int().min(1).max(4).default(2),
+    windowBounds: WindowBoundsSchema.nullable().default(null)
+  })
+  .strict()
+export type UISettings = z.infer<typeof UISettingsSchema>
+
+export const SettingsPatchSchema = z
+  .object({
+    recentDirectory: z.string().max(4096).nullable().optional(),
+    concurrency: z.number().int().min(1).max(4).optional(),
+    windowBounds: WindowBoundsSchema.nullable().optional()
+  })
+  .strict()
+export type SettingsPatch = z.infer<typeof SettingsPatchSchema>
+
+export const StartDownloadRequestSchema = z
+  .object({
+    imageIds: z.array(z.string().min(1)).min(1).max(20000),
+    rootDir: z.string().min(1).max(4096),
+    concurrency: z.number().int().min(1).max(4)
+  })
+  .strict()
+export type StartDownloadRequest = z.infer<typeof StartDownloadRequestSchema>
+
+export const ParseMovieRequestSchema = z.object({ input: z.string().min(1).max(2048) }).strict()
+export const EmptyRequestSchema = z.object({}).strict()
+export const OpenSourceRequestSchema = z.object({ imageId: z.string().min(1).max(256) }).strict()
+
+export const IpcErrorSchema = z
+  .object({
+    code: ErrorCodeSchema,
+    message: z.string(),
+    context: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional()
+  })
+  .strict()
+export type IpcError = z.infer<typeof IpcErrorSchema>
+export type IpcResult<T> = { ok: true; value: T } | { ok: false; error: IpcError }
+
+export const DownloadParamsSchema = z
+  .object({
+    concurrency: z.number().int().min(1).max(4),
+    minIntervalMs: z.number().int().min(0),
+    responseHeaderTimeoutMs: z.number().int().positive(),
+    bodyIdleTimeoutMs: z.number().int().positive(),
+    itemTimeoutMs: z.number().int().positive(),
+    maxRetries: z.number().int().min(0).max(5),
+    retryBaseDelayMs: z.number().int().nonnegative(),
+    retryMaxDelayMs: z.number().int().nonnegative()
+  })
+  .strict()
+export type DownloadParams = z.infer<typeof DownloadParamsSchema>
+
+export const DEFAULT_DOWNLOAD_PARAMS: DownloadParams = {
+  concurrency: 2,
+  minIntervalMs: 500,
+  responseHeaderTimeoutMs: 15000,
+  bodyIdleTimeoutMs: 30000,
+  itemTimeoutMs: 300000,
+  maxRetries: 2,
+  retryBaseDelayMs: 800,
+  retryMaxDelayMs: 8000
+}
