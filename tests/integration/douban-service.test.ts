@@ -11,6 +11,8 @@ const production: RuntimeConfig = {
   testMode: false,
   detailOrigin: null,
   photoOrigin: null,
+  mobileApiOrigin: null,
+  mobileAssetOrigin: null,
   loginUrl: 'https://accounts.douban.com/passport/login',
   successUrlPattern: null,
   allowedImageSuffixes: ['doubanio.com'],
@@ -23,9 +25,11 @@ const production: RuntimeConfig = {
 
 class MockNetwork implements NetworkClient {
   readonly calls: string[] = []
+  readonly requests: Array<{ url: string; init?: NetworkRequestInit }> = []
   constructor(private readonly handler: (url: string, init?: NetworkRequestInit) => Response | Promise<Response>) {}
   fetch(url: string, init?: NetworkRequestInit): Promise<Response> {
     this.calls.push(url)
+    this.requests.push({ url, init })
     return Promise.resolve(this.handler(url, init))
   }
 }
@@ -105,5 +109,54 @@ describe('DoubanService parsing contracts', () => {
     const result = await new DoubanService(network, production).parseMovie('1')
     expect(result.images.map((image) => image.id)).toEqual(['bad-original'])
     expect(result.images[0].originalUrl).toBeNull()
+  })
+
+  it('uses the three official mobile collections when the desktop HTML is a security challenge', async () => {
+    const delays: number[] = []
+    const network = new MockNetwork((url) => {
+      if (url === 'https://movie.douban.com/subject/1292052/') return new Response(fixture('detail-security-challenge.html'), { status: 200 })
+      if (url === 'https://m.douban.com/rexxar/api/v2/movie/1292052') return new Response(fixture('mobile-movie.json'))
+      if (url.includes('/1292052/photos?start=0&count=50')) return new Response(fixture('mobile-stills-page1.json'))
+      if (url.includes('/1292052/photos?start=2&count=50')) return new Response(fixture('mobile-stills-page2.json'))
+      if (url.includes('/1292052/covers?start=0&count=50')) return new Response(fixture('mobile-covers.json'))
+      if (url.includes('/1292052/wallpapers?start=0&count=50')) return new Response(fixture('mobile-wallpapers.json'))
+      throw new Error(`Unexpected URL: ${url}`)
+    })
+    const service = new DoubanService(network, production, async (ms) => { delays.push(ms) })
+    const result = await service.parseMovie('https://movie.douban.com/subject/1292052/?from=share')
+    expect(result.movie).toMatchObject({ id: '1292052', name: '肖申克的救赎', year: 1994 })
+    expect(Object.fromEntries(['still', 'poster', 'wallpaper'].map((category) => [category, result.images.filter((image) => image.category === category).length]))).toEqual({ still: 3, poster: 1, wallpaper: 1 })
+    expect(result.images.find((image) => image.category === 'poster')?.originalUrl).toBe('https://img3.doubanio.com/view/photo/raw/public/p480747492.jpg')
+    expect(result.images.find((image) => image.category === 'wallpaper')?.originalUrl).toBe('https://img9.doubanio.com/view/photo/raw/public/p1189287866.jpg')
+    expect(network.calls[0]).toBe('https://movie.douban.com/subject/1292052/')
+    expect(network.calls.some((url) => url === 'https://m.douban.com/rexxar/api/v2/movie/1292052/photos?start=2&count=50')).toBe(true)
+    const mobileRequest = network.requests.find((request) => request.url.startsWith('https://m.douban.com/'))
+    expect(mobileRequest?.init?.headers?.['user-agent']).toContain('iPhone')
+    expect(mobileRequest?.init?.headers?.referer).toBe('https://m.douban.com/movie/subject/1292052/')
+    expect(delays).toEqual([120])
+  })
+
+  it('maps an unavailable mobile movie to MOVIE_NOT_FOUND and a mobile 403 to ACCESS_RESTRICTED', async () => {
+    const notFound = new MockNetwork((url) => {
+      if (url === 'https://movie.douban.com/subject/1292052/') return new Response(fixture('detail-security-challenge.html'))
+      return new Response('missing', { status: 404 })
+    })
+    await expect(new DoubanService(notFound, production).parseMovie('1292052')).rejects.toMatchObject({ code: 'MOVIE_NOT_FOUND' })
+    expect(notFound.calls).toHaveLength(2)
+
+    const forbidden = new MockNetwork((url) => {
+      if (url === 'https://movie.douban.com/subject/1292052/') return new Response(fixture('detail-security-challenge.html'))
+      return new Response('forbidden', { status: 403 })
+    })
+    await expect(new DoubanService(forbidden, production).parseMovie('1292052')).rejects.toMatchObject({ code: 'ACCESS_RESTRICTED' })
+    expect(forbidden.calls).toHaveLength(2)
+  })
+
+  it('maps malformed mobile JSON to PARSE_FAILED rather than leaking raw response content', async () => {
+    const network = new MockNetwork((url) => {
+      if (url === 'https://movie.douban.com/subject/1292052/') return new Response(fixture('detail-security-challenge.html'))
+      return new Response('{broken-json')
+    })
+    await expect(new DoubanService(network, production).parseMovie('1292052')).rejects.toMatchObject({ code: 'PARSE_FAILED' })
   })
 })

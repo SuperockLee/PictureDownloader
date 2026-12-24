@@ -68,6 +68,7 @@ export const ErrorCodeSchema = z.enum([
   'INVALID_INPUT',
   'MOVIE_NOT_FOUND',
   'PARSE_FAILED',
+  'ACCESS_RESTRICTED',
   'NETWORK_TIMEOUT',
   'NETWORK_ERROR',
   'LOGIN_REQUIRED',

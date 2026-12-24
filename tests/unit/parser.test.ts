@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { normalizeMovieInput } from '../../src/main/douban/input'
-import { deriveOriginalFromThumbnail, isExplicitLoginHtml, parseMovieDetail, parsePhotoPage } from '../../src/main/douban/parser'
+import { deriveOriginalFromThumbnail, isExplicitLoginHtml, isSecurityChallengePage, parseMovieDetail, parsePhotoPage } from '../../src/main/douban/parser'
 
 const fixture = (name: string): string => readFileSync(join(process.cwd(), 'tests/fixtures', name), 'utf8')
 const normalized = normalizeMovieInput('1292052')
@@ -75,5 +75,12 @@ describe('photo list adapter', () => {
   it('recognizes a login page only with explicit login markers', () => {
     expect(isExplicitLoginHtml(fixture('detail-login.html'))).toBe(true)
     expect(isExplicitLoginHtml('<html><title>403 Forbidden</title></html>')).toBe(false)
+  })
+
+  it('recognizes the sec.douban.com proof-of-work page without treating ordinary errors as security checks', () => {
+    expect(isSecurityChallengePage(fixture('detail-security-challenge.html'))).toBe(true)
+    expect(isSecurityChallengePage(fixture('detail-not-found.html'))).toBe(false)
+    expect(isSecurityChallengePage(fixture('detail-login.html'))).toBe(false)
+    expect(isSecurityChallengePage('<html><title>403 Forbidden</title></html>')).toBe(false)
   })
 })

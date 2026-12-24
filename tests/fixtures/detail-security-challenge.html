@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>豆瓣</title></head>
+<body>
+  <p class="loading">载入中 ...</p>
+  <form name="sec" id="sec" method="POST" action="/c">
+    <input type="hidden" id="tok" name="tok" value="fixture-token">
+    <input type="hidden" id="cha" name="cha" value="fixture-challenge">
+    <input type="hidden" id="sol" name="sol" value="">
+    <input type="hidden" id="red" name="red" value="https://movie.douban.com/subject/1292052/">
+  </form>
+  <script>crypto.subtle.digest('SHA-512', new TextEncoder().encode('fixture'))</script>
+</body>
+</html>

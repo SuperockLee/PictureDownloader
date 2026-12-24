@@ -3,6 +3,7 @@ import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NetworkClient } from '../network/types'
 import type { ParseMovieResult } from '../../shared/models'
+import { doubanImageHeadersForUrl } from '../network/douban-image-headers'
 
 interface AllowedMedia {
   thumbnailUrl: string
@@ -59,7 +60,10 @@ export class PreviewService {
       if (cached) return new Response(new Uint8Array(cached.data), { headers: { 'content-type': cached.type, 'cache-control': 'private, max-age=3600' } })
     }
     try {
-      const response = await this.network.fetch(resolved.url, { signal: AbortSignal.timeout(20_000) })
+      const response = await this.network.fetch(resolved.url, {
+        signal: AbortSignal.timeout(20_000),
+        headers: doubanImageHeadersForUrl(resolved.url)
+      })
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined)
         return new Response('Preview unavailable', { status: 502 })

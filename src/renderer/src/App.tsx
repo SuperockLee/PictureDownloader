@@ -399,7 +399,7 @@ export default function App(): React.JSX.Element {
                     return (
                       <article key={image.id} className={`image-card ${isSelected ? 'selected' : ''}`} data-testid={`image-card-${image.id}`}>
                         <button className="image-stage" aria-label={`查看 ${image.id} 大图`} onClick={() => { setPreviewImage(image); setPreviewOriginal(true) }}>
-                          <Image src={api.previewUrl(image.id, 'thumbnail')} alt={`${categoryLabel(image.category)} ${index + 1}`} preview={false} fallback="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='100%25' height='100%25' fill='%23e7e0d3'/%3E%3C/svg%3E" />
+                          <Image loading="lazy" src={api.previewUrl(image.id, 'thumbnail')} alt={`${categoryLabel(image.category)} ${index + 1}`} preview={false} fallback="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='100%25' height='100%25' fill='%23e7e0d3'/%3E%3C/svg%3E" />
                           {!image.originalUrl && <span className="no-original">原图地址缺失</span>}
                           <span className="view-hint"><PictureOutlined /> 查看大图</span>
                         </button>

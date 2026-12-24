@@ -8,8 +8,17 @@ test.describe.configure({ mode: 'serial' })
 
 const ROOT = process.cwd()
 const JPEG = await readFile(join(ROOT, 'tests/fixtures/images/valid.jpg'))
+const SECURITY_CHALLENGE_HTML = await readFile(join(ROOT, 'tests/fixtures/detail-security-challenge.html'), 'utf8')
+const MOBILE_FIXTURES = {
+  movie: await readFile(join(ROOT, 'tests/fixtures/mobile-movie.json'), 'utf8'),
+  stillsPage1: await readFile(join(ROOT, 'tests/fixtures/mobile-stills-page1.json'), 'utf8'),
+  stillsPage2: await readFile(join(ROOT, 'tests/fixtures/mobile-stills-page2.json'), 'utf8'),
+  covers: await readFile(join(ROOT, 'tests/fixtures/mobile-covers.json'), 'utf8'),
+  wallpapers: await readFile(join(ROOT, 'tests/fixtures/mobile-wallpapers.json'), 'utf8')
+}
 
 interface MockState {
+  securityDesktop: boolean
   recoverAvailable: boolean
   slowAborted: boolean
   downloadHits: Record<string, number>
@@ -58,7 +67,7 @@ function hasAuthCookie(request: IncomingMessage): boolean {
 }
 
 async function startHarness(): Promise<TestHarness> {
-  const state: MockState = { recoverAvailable: false, slowAborted: false, downloadHits: {}, loginWrites: 0 }
+  const state: MockState = { securityDesktop: false, recoverAvailable: false, slowAborted: false, downloadHits: {}, loginWrites: 0 }
   let baseUrl = ''
   const server = createServer((request, response) => {
     void handleRequest(request, response, state, () => baseUrl)
@@ -79,6 +88,8 @@ async function startHarness(): Promise<TestHarness> {
     JSON.stringify({
       detailOrigin: baseUrl,
       photoOrigin: baseUrl,
+      mobileApiOrigin: `${baseUrl}/rexxar/api/v2/movie`,
+      mobileAssetOrigin: baseUrl,
       loginUrl: `${baseUrl}/passport/login`,
       successUrlPattern: '/login/success',
       allowedImageSuffixes: ['127.0.0.1'],
@@ -143,8 +154,33 @@ async function startHarness(): Promise<TestHarness> {
 async function handleRequest(request: IncomingMessage, response: ServerResponse, state: MockState, getBase: () => string): Promise<void> {
   const url = new URL(request.url ?? '/', getBase())
   if (url.pathname === '/subject/1292052/') {
+    if (state.securityDesktop) {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      response.end(SECURITY_CHALLENGE_HTML)
+      return
+    }
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
     response.end(movieHtml(getBase()))
+    return
+  }
+  if (url.pathname === '/rexxar/api/v2/movie/1292052') {
+    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+    response.end(MOBILE_FIXTURES.movie)
+    return
+  }
+  if (url.pathname === '/rexxar/api/v2/movie/1292052/photos') {
+    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+    response.end(url.searchParams.get('start') === '2' ? MOBILE_FIXTURES.stillsPage2 : MOBILE_FIXTURES.stillsPage1)
+    return
+  }
+  if (url.pathname === '/rexxar/api/v2/movie/1292052/covers') {
+    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+    response.end(MOBILE_FIXTURES.covers)
+    return
+  }
+  if (url.pathname === '/rexxar/api/v2/movie/1292052/wallpapers') {
+    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+    response.end(MOBILE_FIXTURES.wallpapers)
     return
   }
   if (url.pathname === '/passport/login') {
@@ -170,6 +206,11 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
     return
   }
   if (url.pathname.startsWith('/images/')) {
+    if (!['https://movie.douban.com/', 'http://movie.douban.com/'].includes(request.headers.referer ?? '')) {
+      response.writeHead(418, { 'content-type': 'text/plain' })
+      response.end('referer required')
+      return
+    }
     const key = url.pathname.slice('/images/'.length).replace(/\.jpg$/, '')
     const isThumbnail = url.searchParams.has('thumb')
     if (isThumbnail) {
@@ -210,14 +251,35 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
     response.end(JPEG)
     return
   }
+  if (url.pathname.startsWith('/view/photo/')) {
+    if (!['https://movie.douban.com/', 'http://movie.douban.com/'].includes(request.headers.referer ?? '')) {
+      response.writeHead(418, { 'content-type': 'text/plain' })
+      response.end('referer required')
+      return
+    }
+    const match = /^\/view\/photo\/(raw|l|s|m|large)\/(public|movie_poster|celebrity)\/([^/]+)$/.exec(url.pathname)
+    if (!match) {
+      response.writeHead(404, { 'content-type': 'text/plain' })
+      response.end('image not found')
+      return
+    }
+    if (match[1] === 'raw') {
+      response.writeHead(302, { location: `/view/photo/l/${match[2]}/${match[3]}`, 'content-length': '0' })
+      response.end()
+      return
+    }
+    response.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': String(JPEG.length) })
+    response.end(JPEG)
+    return
+  }
   response.writeHead(404, { 'content-type': 'text/plain' })
   response.end('not found')
 }
 
-async function parseMovie(page: Page, input = '1292052'): Promise<void> {
+async function parseMovie(page: Page, input = '1292052', expectedName = '银幕测试片'): Promise<void> {
   await page.getByTestId('movie-input').fill(input)
   await page.getByTestId('parse-button').click()
-  await expect(page.getByTestId('movie-info')).toContainText('银幕测试片')
+  await expect(page.getByTestId('movie-info')).toContainText(expectedName)
 }
 
 async function selectAndStart(page: Page, imageIds: string[]): Promise<void> {
@@ -416,6 +478,30 @@ test('7. 清除会话后窗口弹出登录页，下一次登录要求会再次�
     await expect(harness.page.getByTestId('selected-count')).toHaveText('1')
     expect(nextLoginWindow.isClosed()).toBe(false)
     await nextLoginWindow.close()
+  } finally {
+    await harness.close()
+  }
+})
+
+test('8. 桌面详情页被安全验证拦截时改走官方移动接口，缩略图与原图下载仍可完成', async () => {
+  const harness = await startHarness()
+  try {
+    harness.state.securityDesktop = true
+    await parseMovie(harness.page, 'https://movie.douban.com/subject/1292052/', '肖申克的救赎')
+    await expect(harness.page.getByTestId('movie-info')).toContainText('1994')
+    await expect(harness.page.getByTestId('tab-still')).toContainText('3')
+    await expect(harness.page.getByTestId('tab-poster')).toContainText('1')
+    await expect(harness.page.getByTestId('tab-wallpaper')).toContainText('1')
+    const firstThumbnail = harness.page.getByTestId('image-card-douban-2635663142').locator('img')
+    await expect.poll(() => firstThumbnail.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320)
+    await harness.page.getByTestId('pick-douban-2635663142').click()
+    await harness.page.getByTestId('choose-directory-button').click()
+    await expect(harness.page.getByTestId('save-directory')).toContainText('originals')
+    await harness.page.getByTestId('start-download-button').click()
+    await expect(harness.page.getByTestId('task-completed')).toBeVisible()
+    await expect(harness.page.getByTestId('count-success')).toHaveText('1')
+    const saved = join(harness.saveRoot, '肖申克的救赎', '剧照', 'p2635663142.jpg')
+    expect((await readFile(saved)).equals(JPEG)).toBe(true)
   } finally {
     await harness.close()
   }

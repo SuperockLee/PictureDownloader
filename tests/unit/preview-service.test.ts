@@ -41,9 +41,10 @@ describe('PreviewService', () => {
   it('caches a thumbnail by address digest and serves it without a second network request', async () => {
     let calls = 0
     const network: NetworkClient = {
-      async fetch(url) {
+      async fetch(url, init) {
         calls += 1
         expect(url).toBe('https://img1.doubanio.com/t.jpg')
+        expect(init?.headers).toMatchObject({ referer: 'https://movie.douban.com/', 'user-agent': expect.stringContaining('Chrome/') })
         return new Response(new Uint8Array([9, 8, 7, 6]), { headers: { 'content-type': 'image/jpeg' } })
       }
     }

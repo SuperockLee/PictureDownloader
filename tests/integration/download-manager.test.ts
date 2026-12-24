@@ -81,7 +81,8 @@ async function waitFor(manager: DownloadManager, predicate: (snapshot: DownloadS
 
 describe('DownloadManager end-to-end state machine', () => {
   it('saves a valid original under its response filename and continues after another item fails', async () => {
-    const network = new StubNetwork((url) => {
+    const network = new StubNetwork((url, init) => {
+      expect(init?.headers).toMatchObject({ referer: 'https://movie.douban.com/', accept: expect.stringContaining('image/') })
       if (url.includes('/broken.jpg')) return new Response('missing', { status: 404 })
       return jpegResponse(jpeg, { 'content-disposition': 'attachment; filename="director-frame.jpg"' })
     })

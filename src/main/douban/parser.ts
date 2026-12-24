@@ -85,6 +85,16 @@ export function isExplicitLoginHtml(html: string): boolean {
   return /accounts\/login|passport\/login/.test(sample) && /登录豆瓣|豆瓣登录|login-form|id=["']login(?:-form)?["']/i.test(sample)
 }
 
+/** Douban's anti-automation page is a self-submitting proof-of-work form at sec.douban.com. */
+export function isSecurityChallengePage(html: string): boolean {
+  const sample = html.slice(0, 65536)
+  return (
+    /<form[^>]+(?:id|name)=["']sec["'][^>]*>/i.test(sample) &&
+    /<(?:input|script)[^>]*(?:name|id)=["'](?:tok|cha|sol)["']/i.test(sample) &&
+    /(?:action=["'][^"']*\/c["']|sec\.douban\.com|sha512\s*\()/i.test(sample)
+  )
+}
+
 export function parseMovieDetail(html: string, normalized: NormalizedMovieInput): ParsedDetail {
   if (isMissingPage(html)) throw new AppError('MOVIE_NOT_FOUND')
   if (isExplicitLoginHtml(html)) throw new AppError('LOGIN_REQUIRED')

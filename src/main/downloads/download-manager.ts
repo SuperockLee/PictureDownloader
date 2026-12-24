@@ -21,6 +21,7 @@ import { resolveOriginalFileName } from '../filesystem/filename'
 import { validateImageFile, type ValidatedImage } from '../filesystem/image-validator'
 import { ensureDownloadDirectories, makePartPath, type DownloadDirectories } from '../filesystem/path-safety'
 import { headersToRecord, type NetworkClient } from '../network/types'
+import { doubanImageHeadersForUrl } from '../network/douban-image-headers'
 import { RequestRateLimiter, abortError, timerDelay, type DelayFunction } from './rate-limiter'
 
 export interface DownloadAuthHooks {
@@ -422,7 +423,10 @@ export class DownloadManager {
 
         try {
           await limiter.acquire(attemptController.signal)
-          const response = await this.network.fetch(item.image.originalUrl, { signal: attemptController.signal })
+          const response = await this.network.fetch(item.image.originalUrl, {
+            signal: attemptController.signal,
+            headers: doubanImageHeadersForUrl(item.image.originalUrl)
+          })
           if (headerTimer) {
             clearTimeout(headerTimer)
             headerTimer = null
