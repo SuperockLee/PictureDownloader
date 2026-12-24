@@ -3,6 +3,7 @@ import {
   App as AntApp,
   Button,
   Checkbox,
+  ConfigProvider,
   Dropdown,
   Empty,
   Image,
@@ -12,6 +13,7 @@ import {
   Slider,
   Spin,
   Tooltip,
+  theme as antdTheme,
   type MenuProps
 } from 'antd'
 import {
@@ -31,6 +33,8 @@ import {
   SettingOutlined,
   StopOutlined
 } from '@ant-design/icons'
+import zhCN from 'antd/locale/zh_CN'
+import { currentSolarTheme, type UiTheme } from '../../shared/solar-theme'
 import type {
   AuthStatus,
   DownloadSnapshot,
@@ -77,6 +81,20 @@ const DEFAULT_SETTINGS: UISettings = { version: 1, recentDirectory: null, concur
 const DEFAULT_AUTH: AuthStatus = { state: 'not_logged_in', persistent: true, hasSavedSession: false, message: null }
 const IMAGE_PAGE_SIZE = 24
 
+const lightTokens = {
+  colorPrimary: '#b84f32', colorInfo: '#b84f32', colorSuccess: '#397458', colorWarning: '#b47a24', colorError: '#b33b33',
+  colorText: '#1c2924', colorTextSecondary: '#64716b', colorBgContainer: '#fffdf8', colorBorder: '#dcd7c9',
+  borderRadius: 10, borderRadiusLG: 16, controlHeight: 40,
+  fontFamily: '"Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif'
+}
+
+const darkTokens = {
+  ...lightTokens,
+  colorPrimary: '#d97755', colorInfo: '#d97755', colorSuccess: '#68b58a', colorWarning: '#d6a252', colorError: '#e07168',
+  colorText: '#f1eadb', colorTextSecondary: '#a9b8b1', colorBgContainer: '#17251f', colorBgElevated: '#1e3028',
+  colorBgBase: '#101a16', colorBorder: '#34483f', colorFillSecondary: '#263a31'
+}
+
 const STATUS_LABELS: Record<DownloadTaskStatus, string> = {
   idle: '尚未开始',
   running: '正在下载原图',
@@ -116,6 +134,42 @@ function categoryLabel(category: ImageCategory): string {
 }
 
 export default function App(): React.JSX.Element {
+  const [uiTheme, setUiTheme] = useState<UiTheme>(() => {
+    const initial = currentSolarTheme()
+    document.documentElement.dataset.theme = initial
+    return initial
+  })
+  useEffect(() => {
+    const update = (): void => {
+      const next = currentSolarTheme()
+      setUiTheme(next)
+      document.documentElement.dataset.theme = next
+    }
+    update()
+    const timer = window.setInterval(update, 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const dark = uiTheme === 'dark'
+  return (
+    <ConfigProvider
+      locale={zhCN}
+      theme={{
+        algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+        token: dark ? darkTokens : lightTokens,
+        components: {
+          Button: { primaryShadow: 'none', fontWeight: 600 },
+          Input: { activeShadow: `0 0 0 3px ${dark ? 'rgba(217,119,85,.2)' : 'rgba(184,79,50,.12)'}` },
+          Modal: { contentBg: dark ? '#17251f' : '#fffdf8' },
+          Slider: { railSize: 5 }
+        }
+      }}
+    >
+      <AntApp><AppContent uiTheme={uiTheme} /></AntApp>
+    </ConfigProvider>
+  )
+}
+
+function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
   const { message } = AntApp.useApp()
   const [input, setInput] = useState('')
   const [parsed, setParsed] = useState<ParseMovieResult | ParsePersonResult | null>(null)
@@ -325,7 +379,7 @@ export default function App(): React.JSX.Element {
   }
 
   return (
-    <div className="app-frame">
+    <div className="app-frame" data-theme={uiTheme}>
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">D</div>
@@ -465,7 +519,7 @@ export default function App(): React.JSX.Element {
                 {snapshot.status === 'awaiting_login' && <div className="login-callout" data-testid="login-required-banner"><LockOutlined /><div><strong>豆瓣要求登录</strong><p>请在独立窗口中完成登录。关闭窗口后任务仍会保留，可稍后继续。</p></div></div>}
                 <div className="progress-block">
                   <div className="progress-top"><span>总体进度</span><strong>{progressPercent}%</strong></div>
-                  <Progress percent={progressPercent} showInfo={false} strokeColor="#b84f32" trailColor="#e9e3d7" />
+                  <Progress percent={progressPercent} showInfo={false} strokeColor={uiTheme === 'dark' ? '#d97755' : '#b84f32'} trailColor={uiTheme === 'dark' ? '#2b4036' : '#e9e3d7'} />
                   <div className="progress-detail">已完成 {snapshot.counts.finished} / {snapshot.counts.total}</div>
                 </div>
                 <div className="count-grid">
