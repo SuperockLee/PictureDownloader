@@ -11,6 +11,7 @@ import { DoubanService } from './douban/douban-service'
 import { DownloadManager } from './downloads/download-manager'
 import { IPC_CHANNELS, registerIpc } from './ipc/register'
 import { PreviewService } from './preview/preview-service'
+import { AdaptiveRequestGate } from './network/adaptive-request-gate'
 import { SettingsStore } from './settings/settings-store'
 import { DownloadSnapshotSchema, AuthStatusSchema } from '../shared/models'
 
@@ -119,8 +120,14 @@ async function bootstrap(): Promise<void> {
   await auth.initialize()
   const network = new ElectronNetworkClient(auth.getNetworkSession())
   const douban = new DoubanService(network, config)
+  const imageRequestGate = new AdaptiveRequestGate(
+    config.fastDownloads
+      ? { maxConcurrent: 10, minIntervalMs: 0, cooldownMs: 0 }
+      : { maxConcurrent: 2, minIntervalMs: 700, cooldownMs: 60_000 }
+  )
   downloads = new DownloadManager({
     network,
+    requestGate: imageRequestGate,
     auth: {
       openLogin: () => auth.openLoginWindow(),
       closeLogin: () => auth.closeLoginWindow()
@@ -129,13 +136,13 @@ async function bootstrap(): Promise<void> {
     ...(config.fastDownloads ? { defaultParams: { minIntervalMs: 0, retryBaseDelayMs: 20, retryMaxDelayMs: 100 } } : {})
   })
   downloadManager = downloads
-  const preview = new PreviewService(network, join(app.getPath('sessionData'), 'douban-tp-thumbnails'))
+  const preview = new PreviewService(network, join(app.getPath('sessionData'), 'douban-tp-thumbnails'), 128 * 1024 * 1024, imageRequestGate)
   const settings = new SettingsStore(join(userData, 'settings.json'))
   settingsStore = settings
   const controller = new AppController({ config, douban, downloads, preview, settings, auth, getWindow: () => mainWindow })
   cleanupIpc = registerIpc({ controller, downloads, settings, auth, isTrustedSender: isTrustedIpcSender })
 
-  protocol.handle('app-media', (request) => preview.handle(request.url))
+  protocol.handle('app-media', (request) => preview.handle(request.url, request.signal))
   mainWindow = await createMainWindow(settings)
   mainWindow.on('closed', () => {
     mainWindow = null

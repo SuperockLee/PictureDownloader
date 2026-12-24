@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NetworkClient } from '../network/types'
 import type { ParseMovieResult } from '../../shared/models'
 import { doubanImageHeadersForUrl } from '../network/douban-image-headers'
+import type { AdaptiveRequestGate } from '../network/adaptive-request-gate'
 
 interface AllowedMedia {
   thumbnailUrl: string
@@ -12,6 +13,14 @@ interface AllowedMedia {
 
 function digest(value: string): string {
   return createHash('sha256').update(value).digest('hex')
+}
+
+function retryAfterMs(value: string | null, now: number): number | undefined {
+  if (!value) return undefined
+  const seconds = Number(value)
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
+  const date = Date.parse(value)
+  return Number.isFinite(date) ? Math.max(0, date - now) : undefined
 }
 
 /** Maps opaque renderer IDs to vetted URLs and provides a bounded thumbnail cache. */
@@ -23,7 +32,8 @@ export class PreviewService {
   constructor(
     private readonly network: NetworkClient,
     private readonly cacheDir: string,
-    private readonly maxCacheBytes = 128 * 1024 * 1024
+    private readonly maxCacheBytes = 128 * 1024 * 1024,
+    private readonly requestGate: AdaptiveRequestGate | null = null
   ) {}
 
   register(result: ParseMovieResult): void {
@@ -52,20 +62,37 @@ export class PreviewService {
     }
   }
 
-  async handle(rawUrl: string): Promise<Response> {
+  async handle(rawUrl: string, requestSignal?: AbortSignal): Promise<Response> {
     const resolved = this.resolve(rawUrl)
     if (!resolved) return new Response('Not found', { status: 404 })
     if (resolved.kind === 'thumbnail') {
       const cached = await this.readCache(resolved.url)
       if (cached) return new Response(new Uint8Array(cached.data), { headers: { 'content-type': cached.type, 'cache-control': 'private, max-age=3600' } })
     }
-    try {
-      const response = await this.network.fetch(resolved.url, {
-        signal: AbortSignal.timeout(20_000),
-        headers: doubanImageHeadersForUrl(resolved.url)
+    const remainingCooldown = this.requestGate?.cooldownRemaining() ?? 0
+    if (remainingCooldown > 0) {
+      return new Response('Preview paused after CDN rate limit', {
+        status: 503,
+        headers: { 'retry-after': String(Math.max(1, Math.ceil(remainingCooldown / 1000))) }
       })
+    }
+    try {
+      const timeoutSignal = AbortSignal.timeout(20_000)
+      const combinedSignal = requestSignal ? AbortSignal.any([requestSignal, timeoutSignal]) : timeoutSignal
+      const load = async (): Promise<Response> => {
+        const result = await this.network.fetch(resolved.url, {
+          signal: combinedSignal,
+          headers: doubanImageHeadersForUrl(resolved.url)
+        })
+        if (!result.ok) this.requestGate?.noteThrottle(result.status, retryAfterMs(result.headers.get('retry-after'), Date.now()))
+        return result
+      }
+      const response = this.requestGate ? await this.requestGate.run(combinedSignal, load) : await load()
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined)
+        if (response.status === 403 || response.status === 418 || response.status === 429) {
+          return new Response('Preview paused after CDN rate limit', { status: 503 })
+        }
         return new Response('Preview unavailable', { status: 502 })
       }
       const contentType = response.headers.get('content-type') || 'application/octet-stream'

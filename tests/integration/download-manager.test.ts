@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DownloadManager, type DownloadAuthHooks, type DownloadManagerOptions } from '../../src/main/downloads/download-manager'
 import type { NetworkClient, NetworkRequestInit } from '../../src/main/network/types'
 import type { DownloadSnapshot, Movie, MovieImage } from '../../src/shared/models'
+import { AdaptiveRequestGate } from '../../src/main/network/adaptive-request-gate'
 
 let directory: string
 let jpeg: Buffer
@@ -291,6 +292,34 @@ describe('DownloadManager end-to-end state machine', () => {
     expect(done.items[0]).toMatchObject({ status: 'success', savedFileName: 'legacy-photo.jpg', size: bmp.length, errorCode: null })
     const saved = await readFile(join(directory, '银幕测试片', '剧照', 'legacy-photo.jpg'))
     expect(saved.equals(bmp)).toBe(true)
+  })
+
+  it('cools down queued downloads globally after a CDN 418 instead of hammering the network', async () => {
+    let now = 0
+    const starts: number[] = []
+    const gate = new AdaptiveRequestGate({
+      maxConcurrent: 1,
+      minIntervalMs: 0,
+      cooldownMs: 1000,
+      maxCooldownMs: 10_000,
+      now: () => now,
+      delay: async (milliseconds) => { now += milliseconds }
+    })
+    const network = new StubNetwork((url) => {
+      starts.push(now)
+      if (url.includes('/throttle-first.jpg')) return new Response('limited', { status: 418 })
+      return jpegResponse()
+    })
+    const { manager } = createManager(network, {
+      requestGate: gate,
+      defaultParams: { concurrency: 2, minIntervalMs: 0, maxRetries: 2, retryBaseDelayMs: 1, retryMaxDelayMs: 5, responseHeaderTimeoutMs: 2000, bodyIdleTimeoutMs: 2000, itemTimeoutMs: 5000 }
+    })
+    await manager.start({ movie, images: [image('guard-1', 'throttle-first'), image('guard-2', 'after-cooldown')], rootDir: directory })
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
+    expect(starts).toEqual([0, 1000])
+    expect(done.counts).toMatchObject({ success: 1, failed: 1 })
+    expect(done.items.find((item) => item.status === 'failed')?.errorMessage).toContain('临时访问限制')
+    expect(done.items.find((item) => item.status === 'failed')?.attempt).toBe(1)
   })
 })
 

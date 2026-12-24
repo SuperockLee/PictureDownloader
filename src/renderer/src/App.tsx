@@ -65,14 +65,15 @@ const IDLE_SNAPSHOT: DownloadSnapshot = {
   rootDir: null,
   items: [],
   counts: EMPTY_COUNTS,
-  concurrency: 2,
+  concurrency: 1,
   startedAt: null,
   finishedAt: null,
   error: null
 }
 
-const DEFAULT_SETTINGS: UISettings = { version: 1, recentDirectory: null, concurrency: 2, windowBounds: null }
+const DEFAULT_SETTINGS: UISettings = { version: 1, recentDirectory: null, concurrency: 1, windowBounds: null }
 const DEFAULT_AUTH: AuthStatus = { state: 'not_logged_in', persistent: true, hasSavedSession: false, message: null }
+const IMAGE_PAGE_SIZE = 24
 
 const STATUS_LABELS: Record<DownloadTaskStatus, string> = {
   idle: '尚未开始',
@@ -118,6 +119,7 @@ export default function App(): React.JSX.Element {
   const [parsed, setParsed] = useState<ParseMovieResult | null>(null)
   const [parsing, setParsing] = useState(false)
   const [activeCategory, setActiveCategory] = useState<ImageCategory>('still')
+  const [renderedCount, setRenderedCount] = useState(IMAGE_PAGE_SIZE)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [previewImage, setPreviewImage] = useState<MovieImage | null>(null)
   const [previewOriginal, setPreviewOriginal] = useState(true)
@@ -159,6 +161,7 @@ export default function App(): React.JSX.Element {
     return grouped
   }, [parsed])
   const visibleImages = parsed ? imagesByCategory[activeCategory] : []
+  const displayedImages = visibleImages.slice(0, renderedCount)
   const selectedInCategory = visibleImages.filter((image) => selected.has(image.id)).length
   const allInCategorySelected = visibleImages.length > 0 && selectedInCategory === visibleImages.length
 
@@ -175,6 +178,7 @@ export default function App(): React.JSX.Element {
       setPreviewImage(null)
       setSnapshot(IDLE_SNAPSHOT)
       setActiveCategory('still')
+      setRenderedCount(IMAGE_PAGE_SIZE)
       message.success(`已找到《${result.movie.name}》，共 ${result.images.length} 张图片`)
     } catch (error) {
       message.error(error instanceof Error ? error.message : '解析失败')
@@ -190,6 +194,11 @@ export default function App(): React.JSX.Element {
       else next.delete(imageId)
       return next
     })
+  }
+
+  const changeCategory = (category: ImageCategory): void => {
+    setActiveCategory(category)
+    setRenderedCount(IMAGE_PAGE_SIZE)
   }
 
   const toggleCategory = (checked: boolean): void => {
@@ -380,7 +389,7 @@ export default function App(): React.JSX.Element {
               <div className="gallery-head">
                 <div className="category-tabs" role="tablist" aria-label="图片分类">
                   {IMAGE_CATEGORIES.map((category) => (
-                    <button key={category} role="tab" aria-selected={activeCategory === category} data-testid={`tab-${category}`} className={`category-tab ${activeCategory === category ? 'active' : ''}`} onClick={() => setActiveCategory(category)}>
+                    <button key={category} role="tab" aria-selected={activeCategory === category} data-testid={`tab-${category}`} className={`category-tab ${activeCategory === category ? 'active' : ''}`} onClick={() => changeCategory(category)}>
                       <span>{categoryLabel(category)}</span><b>{imagesByCategory[category].length}</b>
                     </button>
                   ))}
@@ -393,8 +402,9 @@ export default function App(): React.JSX.Element {
               </div>
 
               {visibleImages.length ? (
-                <div className="image-grid" data-testid="image-grid">
-                  {visibleImages.map((image, index) => {
+                <>
+                  <div className="image-grid" data-testid="image-grid">
+                  {displayedImages.map((image, index) => {
                     const isSelected = selected.has(image.id)
                     return (
                       <article key={image.id} className={`image-card ${isSelected ? 'selected' : ''}`} data-testid={`image-card-${image.id}`}>
@@ -412,7 +422,16 @@ export default function App(): React.JSX.Element {
                       </article>
                     )
                   })}
-                </div>
+                  </div>
+                  {renderedCount < visibleImages.length && (
+                    <div className="load-more-row">
+                      <Button data-testid="load-more-images" onClick={() => setRenderedCount((count) => count + IMAGE_PAGE_SIZE)}>
+                        加载更多{categoryLabel(activeCategory)}
+                      </Button>
+                      <span>已显示 {displayedImages.length} / {visibleImages.length} 张，逐批加载可降低访问频率</span>
+                    </div>
+                  )}
+                </>
               ) : (
                 <div className="empty-category" data-testid={`empty-${activeCategory}`}>
                   <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`这个分类暂时没有${categoryLabel(activeCategory)}（0 张图片）`} />

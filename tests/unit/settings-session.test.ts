@@ -18,7 +18,7 @@ describe('SettingsStore', () => {
   it('uses valid defaults, persists allowed updates and reloads them', async () => {
     const path = join(directory, 'settings.json')
     const store = new SettingsStore(path)
-    expect(await store.get()).toMatchObject({ version: 1, recentDirectory: null, concurrency: 2, windowBounds: null })
+    expect(await store.get()).toMatchObject({ version: 1, recentDirectory: null, concurrency: 1, windowBounds: null })
     await store.update({ recentDirectory: directory, concurrency: 4 })
     const reloaded = new SettingsStore(path)
     expect(await reloaded.get()).toMatchObject({ recentDirectory: directory, concurrency: 4 })
@@ -29,7 +29,7 @@ describe('SettingsStore', () => {
     const path = join(directory, 'settings.json')
     await writeFile(path, '{not json')
     const store = new SettingsStore(path, () => 12345)
-    expect(await store.get()).toMatchObject({ concurrency: 2, recentDirectory: null })
+    expect(await store.get()).toMatchObject({ concurrency: 1, recentDirectory: null })
     expect(await readdir(directory)).toContain('settings.json.corrupt-12345.bak')
   })
 

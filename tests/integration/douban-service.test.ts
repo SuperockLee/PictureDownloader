@@ -133,7 +133,7 @@ describe('DoubanService parsing contracts', () => {
     const mobileRequest = network.requests.find((request) => request.url.startsWith('https://m.douban.com/'))
     expect(mobileRequest?.init?.headers?.['user-agent']).toContain('iPhone')
     expect(mobileRequest?.init?.headers?.referer).toBe('https://m.douban.com/movie/subject/1292052/')
-    expect(delays).toEqual([120])
+    expect(delays).toEqual([600, 600, 600, 600])
   })
 
   it('maps an unavailable mobile movie to MOVIE_NOT_FOUND and a mobile 403 to ACCESS_RESTRICTED', async () => {

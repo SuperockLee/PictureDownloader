@@ -153,6 +153,8 @@ button { color: inherit; }
 .dimensions { color: #8a918c; font: 10px/1.2 ui-monospace, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .empty-category { min-height: 310px; display: grid; place-items: center; }
 .empty-category .ant-empty-description { white-space: pre-line; color: #7c8781; }
+.load-more-row { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 22px 8px 5px; color: #7b8580; font-size: 11px; }
+.load-more-row .ant-btn { border-color: #cdbda8; color: #754534; background: #fffaf1; }
 
 .task-panel { padding: 20px; position: sticky; top: 16px; }
 .task-heading { display: flex; justify-content: space-between; align-items: flex-start; }

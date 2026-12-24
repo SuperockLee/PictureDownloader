@@ -22,6 +22,7 @@ import { validateImageFile, type ValidatedImage } from '../filesystem/image-vali
 import { ensureDownloadDirectories, makePartPath, type DownloadDirectories } from '../filesystem/path-safety'
 import { headersToRecord, type NetworkClient } from '../network/types'
 import { doubanImageHeadersForUrl } from '../network/douban-image-headers'
+import type { AdaptiveRequestGate } from '../network/adaptive-request-gate'
 import { RequestRateLimiter, abortError, timerDelay, type DelayFunction } from './rate-limiter'
 
 export interface DownloadAuthHooks {
@@ -31,6 +32,7 @@ export interface DownloadAuthHooks {
 
 export interface DownloadManagerOptions {
   network: NetworkClient
+  requestGate?: AdaptiveRequestGate
   auth: DownloadAuthHooks
   onSnapshot(snapshot: DownloadSnapshot): void
   committer?: FileCommitter
@@ -197,6 +199,7 @@ function readWithIdle(
 
 export class DownloadManager {
   private readonly network: NetworkClient
+  private readonly requestGate: AdaptiveRequestGate | null
   private readonly auth: DownloadAuthHooks
   private readonly onSnapshot: (snapshot: DownloadSnapshot) => void
   private readonly committer: FileCommitter
@@ -208,6 +211,7 @@ export class DownloadManager {
 
   constructor(options: DownloadManagerOptions) {
     this.network = options.network
+    this.requestGate = options.requestGate ?? null
     this.auth = options.auth
     this.onSnapshot = options.onSnapshot
     this.committer = options.committer ?? new FileCommitter()
@@ -417,12 +421,15 @@ export class DownloadManager {
         const attemptController = new AbortController()
         const onItemAbort = (): void => attemptController.abort(itemController.signal.reason ?? new AppError('CANCELLED'))
         itemController.signal.addEventListener('abort', onItemAbort, { once: true })
-        let headerTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-          attemptController.abort(new AppError('NETWORK_TIMEOUT', '连接豆瓣原图服务超时。'))
-        }, task.params.responseHeaderTimeoutMs)
+        let headerTimer: ReturnType<typeof setTimeout> | null = null
+        let gateRelease: (() => void) | null = null
 
         try {
           await limiter.acquire(attemptController.signal)
+          gateRelease = this.requestGate ? await this.requestGate.acquire(attemptController.signal) : null
+          headerTimer = setTimeout(() => {
+            attemptController.abort(new AppError('NETWORK_TIMEOUT', '连接豆瓣原图服务超时。'))
+          }, task.params.responseHeaderTimeoutMs)
           const response = await this.network.fetch(item.image.originalUrl, {
             signal: attemptController.signal,
             headers: doubanImageHeadersForUrl(item.image.originalUrl)
@@ -435,12 +442,24 @@ export class DownloadManager {
 
           if (isExplicitLoginResponse(response, headers)) {
             await response.body?.cancel().catch(() => undefined)
+            gateRelease?.()
+            gateRelease = null
             await this.handleLoginRequired(task, item)
             return
           }
+          const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'))
+          this.requestGate?.noteThrottle(response.status, retryAfterMs)
+          gateRelease?.()
+          gateRelease = null
           if (RETRYABLE_STATUSES.has(response.status)) {
             await response.body?.cancel().catch(() => undefined)
-            throw retryableHttpError(response.status, parseRetryAfter(response.headers.get('retry-after')))
+            throw retryableHttpError(response.status, retryAfterMs)
+          }
+          if (response.status === 418) {
+            await response.body?.cancel().catch(() => undefined)
+            throw new AppError('ORIGINAL_UNAVAILABLE', '豆瓣图片服务触发了临时访问限制，应用已自动冷却后续请求，请稍后重试失败项。', {
+              context: { status: 418 }
+            })
           }
           if (response.status < 200 || response.status >= 300) {
             await response.body?.cancel().catch(() => undefined)
@@ -545,6 +564,7 @@ export class DownloadManager {
           this.markFailed(item, failure)
           return
         } finally {
+          gateRelease?.()
           if (headerTimer) clearTimeout(headerTimer)
           itemController.signal.removeEventListener('abort', onItemAbort)
           attemptController.abort()

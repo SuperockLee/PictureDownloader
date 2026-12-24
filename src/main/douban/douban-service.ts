@@ -19,7 +19,7 @@ const PAGE_LIMIT = 4 * 1024 * 1024
 const PAGE_MAX_PAGES = 100
 const MOBILE_API_ROOT = 'https://m.douban.com/rexxar/api/v2/movie'
 const MOBILE_PAGE_SIZE = 50
-const MOBILE_PAGE_INTERVAL_MS = 120
+const MOBILE_REQUEST_INTERVAL_MS = 600
 const MOBILE_MAX_IMAGES = 20_000
 const MOBILE_USER_AGENT =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 MicroMessenger/8.0.40'
@@ -70,7 +70,14 @@ export class DoubanService {
    */
   private async parseViaMobileApi(normalized: NormalizedMovieInput): Promise<ParseMovieResult> {
     const mobileApiRoot = this.config.mobileApiOrigin ?? MOBILE_API_ROOT
-    const moviePayload = await this.fetchMobileJson(`${mobileApiRoot}/${normalized.id}`, normalized.id, {
+    const intervalMs = this.config.fastDownloads ? 0 : MOBILE_REQUEST_INTERVAL_MS
+    let hasRequested = false
+    const requestMobile = async (url: string, options: { notFoundCode?: 'MOVIE_NOT_FOUND' } = {}): Promise<unknown> => {
+      if (hasRequested && intervalMs > 0) await this.delay(intervalMs)
+      hasRequested = true
+      return this.fetchMobileJson(url, normalized.id, options)
+    }
+    const moviePayload = await requestMobile(`${mobileApiRoot}/${normalized.id}`, {
       notFoundCode: 'MOVIE_NOT_FOUND'
     })
     const movie = parseMobileMovie(moviePayload, normalized.id, normalized.canonicalUrl)
@@ -84,14 +91,13 @@ export class DoubanService {
         visitedStarts.add(start)
         const endpoint = MOBILE_ENDPOINT[category]
         const url = `${mobileApiRoot}/${normalized.id}/${endpoint}?start=${start}&count=${MOBILE_PAGE_SIZE}`
-        const payload = await this.fetchMobileJson(url, normalized.id)
+        const payload = await requestMobile(url)
         const collection = parseMobilePhotoPage(payload, category, { assetOrigin: this.config.mobileAssetOrigin })
         images.push(...collection.images)
         if (images.length > MOBILE_MAX_IMAGES) throw new AppError('PARSE_FAILED', '豆瓣返回的图片数量超出安全上限。')
         total = collection.total
         if (!collection.returned) break
         start += collection.returned
-        if (start < total) await this.delay(MOBILE_PAGE_INTERVAL_MS)
       }
     }
     return this.secureResult(movie, images)
@@ -135,7 +141,7 @@ export class DoubanService {
         await response.body?.cancel().catch(() => undefined)
         throw new AppError(options.notFoundCode ?? 'PARSE_FAILED')
       }
-      if (response.status === 403) {
+      if (response.status === 403 || response.status === 418) {
         await response.body?.cancel().catch(() => undefined)
         throw new AppError('ACCESS_RESTRICTED')
       }

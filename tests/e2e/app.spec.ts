@@ -19,6 +19,7 @@ const MOBILE_FIXTURES = {
 
 interface MockState {
   securityDesktop: boolean
+  manyImages: boolean
   recoverAvailable: boolean
   slowAborted: boolean
   downloadHits: Record<string, number>
@@ -37,8 +38,8 @@ interface TestHarness {
   close(): Promise<void>
 }
 
-function movieHtml(baseUrl: string): string {
-  const items = [
+function movieHtml(baseUrl: string, manyImages = false): string {
+  const baseItems = [
     ['still-good', 'still', 'still-original.jpg'],
     ['still-slow', 'still', 'slow-original.jpg'],
     ['still-login', 'still', 'login-original.jpg'],
@@ -46,6 +47,9 @@ function movieHtml(baseUrl: string): string {
     ['poster-recover', 'poster', 'recovered-poster.jpg'],
     ['poster-always-fail', 'poster', 'unavailable-poster.jpg']
   ] as const
+  const items = manyImages
+    ? [...baseItems, ...Array.from({ length: 30 }, (_, index) => [`extra-${index + 1}`, 'still', `extra-${index + 1}.jpg`] as const)]
+    : [...baseItems]
   const images = items.map(([id, category, fileName], index) => ({
     id,
     category,
@@ -67,7 +71,7 @@ function hasAuthCookie(request: IncomingMessage): boolean {
 }
 
 async function startHarness(): Promise<TestHarness> {
-  const state: MockState = { securityDesktop: false, recoverAvailable: false, slowAborted: false, downloadHits: {}, loginWrites: 0 }
+  const state: MockState = { securityDesktop: false, manyImages: false, recoverAvailable: false, slowAborted: false, downloadHits: {}, loginWrites: 0 }
   let baseUrl = ''
   const server = createServer((request, response) => {
     void handleRequest(request, response, state, () => baseUrl)
@@ -160,7 +164,7 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
       return
     }
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-    response.end(movieHtml(getBase()))
+    response.end(movieHtml(getBase(), state.manyImages))
     return
   }
   if (url.pathname === '/rexxar/api/v2/movie/1292052') {
@@ -429,15 +433,17 @@ test('6. 取消任务中止下载、清理临时文件并保留已经完成的�
   const harness = await startHarness()
   try {
     await parseMovie(harness.page)
-    await selectAndStart(harness.page, ['poster-ok', 'still-slow'])
+    // With the safer single-concurrency default, keep the fast item before the intentionally
+    // stalled stream in the parsed movie order so one completed file is preserved before cancel.
+    await selectAndStart(harness.page, ['still-good', 'still-slow'])
     await expect(harness.page.getByTestId('count-success')).toHaveText('1')
     const stillDir = join(harness.saveRoot, '银幕测试片', '剧照')
     expect(await waitForPart(stillDir)).toBe(true)
     await harness.page.getByTestId('cancel-button').click()
     await expect(harness.page.getByTestId('task-panel')).toContainText('任务已取消')
     await expect(harness.page.getByTestId('count-success')).toHaveText('1')
-    expect((await readFile(join(harness.saveRoot, '银幕测试片', '海报', 'poster-original.jpg'))).equals(JPEG)).toBe(true)
-    expect((await readdir(stillDir)).filter((name) => name.endsWith('.part') || name === 'slow-original.jpg')).toEqual([])
+    expect((await readFile(join(stillDir, 'still-original.jpg'))).equals(JPEG)).toBe(true)
+    expect(await readdir(stillDir)).toEqual(['still-original.jpg'])
     await expect.poll(() => harness.state.slowAborted).toBe(true)
   } finally {
     await harness.close()
@@ -497,6 +503,22 @@ test('8. 桌面详情页被安全验证拦截时改走官方移动接口，缩�
     await expect(harness.page.getByTestId('count-success')).toHaveText('1')
     const saved = join(harness.saveRoot, '肖申克的救赎', '剧照', 'p2635663142.jpg')
     expect((await readFile(saved)).equals(JPEG)).toBe(true)
+  } finally {
+    await harness.close()
+  }
+})
+
+test('9. 大图片集合首批只渲染 24 张，通过加载更多逐批显示以降低请求峰值', async () => {
+  const harness = await startHarness()
+  try {
+    harness.state.manyImages = true
+    await parseMovie(harness.page)
+    await expect(harness.page.getByTestId('tab-still')).toContainText('33')
+    await expect(harness.page.locator('[data-testid^="image-card-"]')).toHaveCount(24)
+    await expect(harness.page.getByTestId('load-more-images')).toBeVisible()
+    await harness.page.getByTestId('load-more-images').click()
+    await expect(harness.page.locator('[data-testid^="image-card-"]')).toHaveCount(33)
+    await expect(harness.page.getByTestId('load-more-images')).toHaveCount(0)
   } finally {
     await harness.close()
   }

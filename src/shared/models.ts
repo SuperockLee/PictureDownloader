@@ -167,7 +167,7 @@ export const UISettingsSchema = z
   .object({
     version: z.literal(1).default(1),
     recentDirectory: z.string().max(4096).nullable().default(null),
-    concurrency: z.number().int().min(1).max(4).default(2),
+    concurrency: z.number().int().min(1).max(4).default(1),
     windowBounds: WindowBoundsSchema.nullable().default(null)
   })
   .strict()
@@ -220,8 +220,8 @@ export const DownloadParamsSchema = z
 export type DownloadParams = z.infer<typeof DownloadParamsSchema>
 
 export const DEFAULT_DOWNLOAD_PARAMS: DownloadParams = {
-  concurrency: 2,
-  minIntervalMs: 500,
+  concurrency: 1,
+  minIntervalMs: 1500,
   responseHeaderTimeoutMs: 15000,
   bodyIdleTimeoutMs: 30000,
   itemTimeoutMs: 300000,
