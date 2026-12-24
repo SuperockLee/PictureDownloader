@@ -51,4 +51,11 @@ describe('validateImageFile', () => {
     await writeFile(malformed, badCompression)
     await expect(validateImageFile(malformed)).rejects.toMatchObject({ code: 'IMAGE_INVALID' })
   })
+
+  it('accepts a BMP with valid metadata appended after its declared pixel body', async () => {
+    const source = await readFile(join(process.cwd(), 'tests/fixtures/images/valid.bmp'))
+    const withTrailingMetadata = join(directory, 'trailing-metadata.bmp')
+    await writeFile(withTrailingMetadata, Buffer.concat([source, Buffer.from('douban legacy metadata')]))
+    await expect(validateImageFile(withTrailingMetadata)).resolves.toMatchObject({ mime: 'image/bmp', width: 16, height: 8 })
+  })
 })
