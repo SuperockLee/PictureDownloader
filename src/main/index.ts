@@ -7,7 +7,7 @@ import { AppController } from './app/app-controller'
 import { ElectronNetworkClient } from './app/electron-network'
 import { SafeLogger } from './app/logger'
 import { loadRuntimeConfig } from './app/runtime-config'
-import { DoubanService } from './douban/douban-service'
+import { PersonService } from './person/person-service'
 import { DownloadManager } from './downloads/download-manager'
 import { IPC_CHANNELS, registerIpc } from './ipc/register'
 import { PreviewService } from './preview/preview-service'
@@ -67,7 +67,7 @@ async function createMainWindow(settings: SettingsStore): Promise<BrowserWindow>
     minHeight: 680,
     show: false,
     backgroundColor: '#f4f0e8',
-    title: '豆瓣电影图片下载器',
+    title: '豆瓣人物图片下载器',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(currentDir, '../preload/index.cjs'),
@@ -119,7 +119,7 @@ async function bootstrap(): Promise<void> {
   authManager = auth
   await auth.initialize()
   const network = new ElectronNetworkClient(auth.getNetworkSession())
-  const douban = new DoubanService(network, config)
+  const people = new PersonService(network, config)
   const imageRequestGate = new AdaptiveRequestGate(
     config.fastDownloads
       ? { maxConcurrent: 10, minIntervalMs: 0, cooldownMs: 0 }
@@ -139,7 +139,7 @@ async function bootstrap(): Promise<void> {
   const preview = new PreviewService(network, join(app.getPath('sessionData'), 'douban-tp-thumbnails'), 128 * 1024 * 1024, imageRequestGate)
   const settings = new SettingsStore(join(userData, 'settings.json'))
   settingsStore = settings
-  const controller = new AppController({ config, douban, downloads, preview, settings, auth, getWindow: () => mainWindow })
+  const controller = new AppController({ config, people, downloads, preview, settings, auth, getWindow: () => mainWindow })
   cleanupIpc = registerIpc({ controller, downloads, settings, auth, isTrustedSender: isTrustedIpcSender })
 
   protocol.handle('app-media', (request) => preview.handle(request.url, request.signal))

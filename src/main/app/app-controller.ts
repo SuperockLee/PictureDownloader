@@ -1,9 +1,9 @@
 import { isAbsolute, relative, resolve } from 'node:path'
 import { dialog, shell, type BrowserWindow } from 'electron'
 import { AppError } from '../../shared/errors'
-import type { AuthStatus, DownloadSnapshot, ParseMovieResult, SettingsPatch, StartDownloadRequest } from '../../shared/models'
+import type { AuthStatus, DownloadSnapshot, ParsePersonResult, SettingsPatch, StartDownloadRequest } from '../../shared/models'
 import type { AuthManager } from '../auth/auth-manager'
-import type { DoubanService } from '../douban/douban-service'
+import type { PersonService } from '../person/person-service'
 import type { DownloadManager } from '../downloads/download-manager'
 import { sanitizeFileName } from '../filesystem/filename'
 import type { PreviewService } from '../preview/preview-service'
@@ -12,7 +12,7 @@ import type { RuntimeConfig } from './runtime-config'
 
 export interface AppControllerDependencies {
   config: RuntimeConfig
-  douban: DoubanService
+  people: PersonService
   downloads: DownloadManager
   preview: PreviewService
   settings: SettingsStore
@@ -21,19 +21,19 @@ export interface AppControllerDependencies {
 }
 
 export class AppController {
-  private current: ParseMovieResult | null = null
+  private current: ParsePersonResult | null = null
 
   constructor(private readonly deps: AppControllerDependencies) {}
 
-  async parseMovie(input: string): Promise<ParseMovieResult> {
-    const result = await this.deps.douban.parseMovie(input)
+  async parseImages(input: string): Promise<ParsePersonResult> {
+    const result = await this.deps.people.parsePerson(input)
     this.current = result
     this.deps.preview.register(result)
     return result
   }
 
   async startDownload(request: StartDownloadRequest): Promise<DownloadSnapshot> {
-    if (!this.current) throw new AppError('INVALID_INPUT', '请先解析一部电影。')
+    if (!this.current) throw new AppError('INVALID_INPUT', '请先解析一位人物。')
     const requestedIds = [...new Set(request.imageIds)]
     const selectedSet = new Set(requestedIds)
     const images = this.current.images.filter((image) => selectedSet.has(image.id))
@@ -44,7 +44,7 @@ export class AppController {
       ? { concurrency: request.concurrency, minIntervalMs: 0, responseHeaderTimeoutMs: 4000, bodyIdleTimeoutMs: 4000, itemTimeoutMs: 12000, maxRetries: 2, retryBaseDelayMs: 20, retryMaxDelayMs: 100 }
       : { concurrency: request.concurrency }
     return this.deps.downloads.start({
-      movie: this.current.movie,
+      person: this.current.person,
       images,
       rootDir: request.rootDir,
       params
@@ -69,10 +69,10 @@ export class AppController {
 
   async openSaveDirectory(): Promise<boolean> {
     const snapshot = this.deps.downloads.getSnapshot()
-    if (!snapshot.movie || !snapshot.rootDir) return false
-    const movieComponent = sanitizeFileName(snapshot.movie.name).fileName
+    if (!snapshot.person || !snapshot.rootDir) return false
+    const personComponent = sanitizeFileName(snapshot.person.name).fileName
     const root = resolve(snapshot.rootDir)
-    const directory = resolve(root, movieComponent)
+    const directory = resolve(root, personComponent)
     const rel = relative(root, directory)
     if (!rel || rel.startsWith('..') || isAbsolute(rel)) return false
     const error = await shell.openPath(directory)
@@ -89,10 +89,11 @@ export class AppController {
     } catch {
       throw new AppError('INVALID_INPUT')
     }
-    if (!this.deps.config.testMode && (url.protocol !== 'https:' || !(url.hostname === 'douban.com' || url.hostname.endsWith('.douban.com')))) {
+    const doubanHost = url.hostname === 'douban.com' || url.hostname.endsWith('.douban.com')
+    if (!this.deps.config.testMode && (url.protocol !== 'https:' || !doubanHost)) {
       throw new AppError('INVALID_INPUT')
     }
-    if (this.deps.config.testMode && !this.deps.config.allowedSourceSuffixes.some((suffix) => url.hostname === suffix || url.hostname.endsWith(`.${suffix}`))) {
+    if (this.deps.config.testMode && !doubanHost && !this.deps.config.allowedSourceSuffixes.some((suffix) => url.hostname === suffix || url.hostname.endsWith(`.${suffix}`))) {
       throw new AppError('INVALID_INPUT')
     }
     await shell.openExternal(url.toString())

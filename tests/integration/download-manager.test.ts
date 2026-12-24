@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DownloadManager, type DownloadAuthHooks, type DownloadManagerOptions } from '../../src/main/downloads/download-manager'
 import type { NetworkClient, NetworkRequestInit } from '../../src/main/network/types'
-import type { DownloadSnapshot, Movie, MovieImage } from '../../src/shared/models'
+import type { DownloadSnapshot, MovieImage, Person } from '../../src/shared/models'
 import { AdaptiveRequestGate } from '../../src/main/network/adaptive-request-gate'
 
 let directory: string
@@ -21,7 +21,7 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true })
 })
 
-const movie: Movie = { id: '1292052', name: '银幕测试片', year: 1994, detailUrl: 'https://movie.douban.com/subject/1292052/', coverUrl: null }
+const person: Person = { id: '1054521', name: '银幕人物', englishName: 'Screen Person', detailUrl: 'https://movie.douban.com/celebrity/1054521/', coverUrl: null, occupation: null }
 
 function image(id: string, slug: string, category: MovieImage['category'] = 'still', original = true): MovieImage {
   return {
@@ -90,7 +90,7 @@ describe('DownloadManager end-to-end state machine', () => {
       return jpegResponse(jpeg, { 'content-disposition': 'attachment; filename="director-frame.jpg"' })
     })
     const { manager } = createManager(network)
-    const result = await manager.start({ movie, images: [image('101', 'broken'), image('102', 'good', 'poster')], rootDir: directory })
+    const result = await manager.start({ person, images: [image('101', 'broken'), image('102', 'good')], rootDir: directory })
     expect(result.status).toBe('running')
     const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
     expect(done.counts).toMatchObject({ total: 2, success: 1, failed: 1, finished: 2 })
@@ -98,18 +98,16 @@ describe('DownloadManager end-to-end state machine', () => {
     expect(failed).toMatchObject({ errorCode: 'ORIGINAL_UNAVAILABLE' })
     const saved = done.items.find((item) => item.status === 'success')
     expect(saved?.savedFileName).toBe('director-frame.jpg')
-    const savedPath = join(directory, '银幕测试片', '海报', 'director-frame.jpg')
+    const savedPath = join(directory, '银幕人物', 'director-frame.jpg')
     expect((await readFile(savedPath)).equals(jpeg)).toBe(true)
-    for (const folder of ['剧照', '海报', '壁纸']) {
-      expect((await stat(join(directory, '银幕测试片', folder))).isDirectory()).toBe(true)
-      expect((await readdir(join(directory, '银幕测试片', folder))).some((name) => name.endsWith('.part'))).toBe(false)
-    }
+    expect((await stat(join(directory, '银幕人物'))).isDirectory()).toBe(true)
+    expect((await readdir(join(directory, '银幕人物'))).some((name) => name.endsWith('.part'))).toBe(false)
   })
 
   it('marks a 403 without an explicit login signal as an ordinary failure and never opens login', async () => {
     const network = new StubNetwork(() => new Response('forbidden', { status: 403 }))
     const { manager, auth } = createManager(network)
-    await manager.start({ movie, images: [image('1', 'forbidden')], rootDir: directory })
+    await manager.start({ person, images: [image('1', 'forbidden')], rootDir: directory })
     const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
     expect(done.items[0]).toMatchObject({ status: 'failed', errorCode: 'ORIGINAL_UNAVAILABLE', attempt: 1 })
     expect(auth.opened).toBe(0)
@@ -128,7 +126,7 @@ describe('DownloadManager end-to-end state machine', () => {
       defaultParams: { minIntervalMs: 0, maxRetries: 2, retryBaseDelayMs: 7, retryMaxDelayMs: 5000, responseHeaderTimeoutMs: 2000, bodyIdleTimeoutMs: 2000, itemTimeoutMs: 5000 },
       delay: async (milliseconds) => { delays.push(milliseconds) }
     })
-    await manager.start({ movie, images: [image('2', 'flaky')], rootDir: directory })
+    await manager.start({ person, images: [image('2', 'flaky')], rootDir: directory })
     const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
     expect(done.items[0]).toMatchObject({ status: 'success', attempt: 3 })
     expect(calls).toBe(3)
@@ -149,7 +147,7 @@ describe('DownloadManager end-to-end state machine', () => {
     const { manager } = createManager(network, {
       defaultParams: { minIntervalMs: 0, maxRetries: 1, retryBaseDelayMs: 1, retryMaxDelayMs: 2, responseHeaderTimeoutMs: 20, bodyIdleTimeoutMs: 50, itemTimeoutMs: 5000 }
     })
-    await manager.start({ movie, images: [image('3', 'timeout')], rootDir: directory })
+    await manager.start({ person, images: [image('3', 'timeout')], rootDir: directory })
     const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
     expect(done.items[0]).toMatchObject({ status: 'failed', attempt: 2, errorCode: 'NETWORK_TIMEOUT' })
     expect(calls).toBe(2)
@@ -160,11 +158,11 @@ describe('DownloadManager end-to-end state machine', () => {
     let calls = 0
     const network = new StubNetwork(() => { calls += 1; return new Response(new Uint8Array(html), { status: 200, headers: { 'content-type': 'text/html' } }) })
     const { manager } = createManager(network)
-    await manager.start({ movie, images: [image('4', 'fake')], rootDir: directory })
+    await manager.start({ person, images: [image('4', 'fake')], rootDir: directory })
     const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
     expect(done.items[0]).toMatchObject({ status: 'failed', errorCode: 'IMAGE_INVALID', attempt: 1 })
     expect(calls).toBe(1)
-    expect(await readdir(join(directory, '银幕测试片', '剧照'))).toEqual([])
+    expect(await readdir(join(directory, '银幕人物'))).toEqual([])
   })
 
   it('pauses only on an explicit login signal, preserves pause after window close and resumes once', async () => {
@@ -174,7 +172,7 @@ describe('DownloadManager end-to-end state machine', () => {
       return jpegResponse()
     })
     const { manager, auth } = createManager(network)
-    await manager.start({ movie, images: [image('5', 'protected')], rootDir: directory })
+    await manager.start({ person, images: [image('5', 'protected')], rootDir: directory })
     const paused = await waitFor(manager, (snapshot) => snapshot.status === 'awaiting_login')
     expect(paused.items[0]).toMatchObject({ status: 'awaiting_login', errorCode: 'LOGIN_REQUIRED' })
     expect(auth.opened).toBe(1)
@@ -192,7 +190,7 @@ describe('DownloadManager end-to-end state machine', () => {
 
   it('cancels an in-flight stream immediately, removes its part file and keeps completed work', async () => {
     let partSeen = false
-    const slowPath = join(directory, '银幕测试片', '剧照', '.douban-tp-placeholder.part')
+    const slowPath = join(directory, '银幕人物', '.douban-tp-placeholder.part')
     const network = new StubNetwork((url, init) => {
       if (url.includes('/slow.jpg')) {
         let sent = false
@@ -215,8 +213,8 @@ describe('DownloadManager end-to-end state machine', () => {
     const { manager } = createManager(network, {
       defaultParams: { concurrency: 1, minIntervalMs: 0, maxRetries: 0, retryBaseDelayMs: 1, retryMaxDelayMs: 2, responseHeaderTimeoutMs: 1000, bodyIdleTimeoutMs: 5000, itemTimeoutMs: 10000 }
     })
-    await manager.start({ movie, images: [image('6', 'fast'), image('7', 'slow')], rootDir: directory })
-    const folder = join(directory, '银幕测试片', '剧照')
+    await manager.start({ person, images: [image('6', 'fast'), image('7', 'slow')], rootDir: directory })
+    const folder = join(directory, '银幕人物')
     const deadline = Date.now() + 2000
     while (Date.now() < deadline) {
       const names = await readdir(folder).catch(() => [])
@@ -243,7 +241,7 @@ describe('DownloadManager end-to-end state machine', () => {
     await writeFile(blockedRoot, 'file-in-the-way')
     const network = new StubNetwork(() => jpegResponse())
     const { manager } = createManager(network)
-    const failed = await manager.start({ movie, images: [image('8', 'retry-dir')], rootDir: blockedRoot })
+    const failed = await manager.start({ person, images: [image('8', 'retry-dir')], rootDir: blockedRoot })
     expect(failed.status).toBe('failed')
     expect(failed.error?.code).toBe('DIRECTORY_CREATE_FAILED')
     expect(network.calls).toEqual([])
@@ -262,7 +260,7 @@ describe('DownloadManager end-to-end state machine', () => {
       return jpegResponse()
     })
     const { manager } = createManager(network)
-    await manager.start({ movie, images: [image('9', 'once'), image('10', 'recover')], rootDir: directory })
+    await manager.start({ person, images: [image('9', 'once'), image('10', 'recover')], rootDir: directory })
     await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
     const before = network.calls.filter((url) => url.includes('/once.jpg')).length
     brokenAvailable = true
@@ -275,7 +273,7 @@ describe('DownloadManager end-to-end state machine', () => {
   it('fails an item with no original address locally without issuing a network request', async () => {
     const network = new StubNetwork(() => jpegResponse())
     const { manager } = createManager(network)
-    await manager.start({ movie, images: [image('11', 'missing-original', 'wallpaper', false)], rootDir: directory })
+    await manager.start({ person, images: [image('11', 'missing-original', 'still', false)], rootDir: directory })
     const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
     expect(done.items[0]).toMatchObject({ errorCode: 'ORIGINAL_UNAVAILABLE', attempt: 0 })
     expect(network.calls).toEqual([])
@@ -287,10 +285,10 @@ describe('DownloadManager end-to-end state machine', () => {
       headers: { 'content-type': 'image/bmp', 'content-length': String(bmp.length) }
     }))
     const { manager } = createManager(network)
-    await manager.start({ movie, images: [image('12', 'legacy-photo')], rootDir: directory })
+    await manager.start({ person, images: [image('12', 'legacy-photo')], rootDir: directory })
     const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
     expect(done.items[0]).toMatchObject({ status: 'success', savedFileName: 'legacy-photo.jpg', size: bmp.length, errorCode: null })
-    const saved = await readFile(join(directory, '银幕测试片', '剧照', 'legacy-photo.jpg'))
+    const saved = await readFile(join(directory, '银幕人物', 'legacy-photo.jpg'))
     expect(saved.equals(bmp)).toBe(true)
   })
 
@@ -314,7 +312,7 @@ describe('DownloadManager end-to-end state machine', () => {
       requestGate: gate,
       defaultParams: { concurrency: 2, minIntervalMs: 0, maxRetries: 2, retryBaseDelayMs: 1, retryMaxDelayMs: 5, responseHeaderTimeoutMs: 2000, bodyIdleTimeoutMs: 2000, itemTimeoutMs: 5000 }
     })
-    await manager.start({ movie, images: [image('guard-1', 'throttle-first'), image('guard-2', 'after-cooldown')], rootDir: directory })
+    await manager.start({ person, images: [image('guard-1', 'throttle-first'), image('guard-2', 'after-cooldown')], rootDir: directory })
     const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
     expect(starts).toEqual([0, 1000])
     expect(done.counts).toMatchObject({ success: 1, failed: 1 })

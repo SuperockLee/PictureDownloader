@@ -2,13 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { AppError } from '../../shared/errors'
-import { CATEGORY_LABELS, IMAGE_CATEGORIES, type ImageCategory } from '../../shared/models'
 import { sanitizeFileName } from './filename'
 
 export interface DownloadDirectories {
   rootDir: string
-  movieDir: string
-  categories: Record<ImageCategory, string>
+  targetDir: string
 }
 
 function isInside(parent: string, child: string): boolean {
@@ -34,8 +32,8 @@ export function assertSafeFileTarget(directory: string, fileName: string): strin
   return target
 }
 
-/** Creates the movie directory and all three category directories before any image request. */
-export async function ensureDownloadDirectories(rootInput: string, movieName: string): Promise<DownloadDirectories> {
+/** Creates <root>/<person name>/ before any image request; all originals live directly inside. */
+export async function ensureDownloadDirectories(rootInput: string, personName: string): Promise<DownloadDirectories> {
   try {
     if (!rootInput || !isAbsolute(rootInput)) throw new Error('Root directory must be absolute')
     const rootDir = resolve(rootInput)
@@ -48,29 +46,20 @@ export async function ensureDownloadDirectories(rootInput: string, movieName: st
     })
     if (!rootStat.isDirectory()) throw new Error('Root path is not a directory')
 
-    const movieComponent = sanitizeFileName(movieName).fileName
-    const movieDir = safeChildPath(rootDir, movieComponent)
-    await mkdir(movieDir, { recursive: true })
+    const personComponent = sanitizeFileName(personName).fileName
+    const targetDir = safeChildPath(rootDir, personComponent)
+    await mkdir(targetDir, { recursive: true })
 
     const realRoot = await realpath(rootDir)
-    const realMovie = await realpath(movieDir)
-    if (!isInside(realRoot, realMovie)) throw new Error('Movie directory escaped root')
-
-    const categories = {} as Record<ImageCategory, string>
-    for (const category of IMAGE_CATEGORIES) {
-      const dir = safeChildPath(movieDir, CATEGORY_LABELS[category])
-      await mkdir(dir, { recursive: true })
-      const realCategory = await realpath(dir)
-      if (!isInside(realMovie, realCategory)) throw new Error('Category directory escaped movie directory')
-      categories[category] = dir
-    }
-    return { rootDir, movieDir, categories }
+    const realTarget = await realpath(targetDir)
+    if (!isInside(realRoot, realTarget)) throw new Error('Person directory escaped root')
+    return { rootDir, targetDir }
   } catch (error) {
     if (error instanceof AppError) throw error
     throw new AppError('DIRECTORY_CREATE_FAILED', undefined, { cause: error })
   }
 }
 
-export function makePartPath(categoryDir: string): string {
-  return assertSafeFileTarget(categoryDir, `.douban-tp-${randomUUID()}.part`)
+export function makePartPath(targetDir: string): string {
+  return assertSafeFileTarget(targetDir, `.douban-tp-${randomUUID()}.part`)
 }
