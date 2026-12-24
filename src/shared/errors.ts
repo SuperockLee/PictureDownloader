@@ -1,8 +1,8 @@
 import type { AppErrorCode, IpcError, IpcResult } from './models'
 
 const FRIENDLY_MESSAGES: Record<AppErrorCode, string> = {
-  INVALID_INPUT: '请输入有效的豆瓣人物详情页链接或影人 ID。',
-  MOVIE_NOT_FOUND: '没有找到对应的人物，请检查人物 ID 或详情页链接。',
+  INVALID_INPUT: '请输入有效的豆瓣电影 ID 或详情页链接。',
+  MOVIE_NOT_FOUND: '没有找到这部电影，请检查 ID 或链接。',
   PARSE_FAILED: '豆瓣页面结构无法识别，请稍后重试。',
   ACCESS_RESTRICTED: '豆瓣限制了当前网络访问，请稍后重试或登录豆瓣后重试。',
   NETWORK_TIMEOUT: '请求超时，请检查网络连接后重试。',

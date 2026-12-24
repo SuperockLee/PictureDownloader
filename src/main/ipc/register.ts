@@ -4,7 +4,7 @@ import { AppError, fail, ok } from '../../shared/errors'
 import {
   EmptyRequestSchema,
   OpenSourceRequestSchema,
-  ParseImagesRequestSchema,
+  ParseMovieRequestSchema,
   SettingsPatchSchema,
   StartDownloadRequestSchema,
   type IpcResult
@@ -15,7 +15,7 @@ import type { DownloadManager } from '../downloads/download-manager'
 import type { SettingsStore } from '../settings/settings-store'
 
 export const IPC_CHANNELS = {
-  parseImages: 'images:parse',
+  parseMovie: 'movie:parse',
   startDownload: 'download:start',
   cancelDownload: 'download:cancel',
   retryFailed: 'download:retry-failed',
@@ -61,7 +61,7 @@ export function registerIpc(deps: IpcDependencies): () => void {
     })
   }
 
-  register(IPC_CHANNELS.parseImages, ParseImagesRequestSchema, ({ input }) => deps.controller.parseImages(input))
+  register(IPC_CHANNELS.parseMovie, ParseMovieRequestSchema, ({ input }) => deps.controller.parseMovie(input))
   register(IPC_CHANNELS.startDownload, StartDownloadRequestSchema, (request) => deps.controller.startDownload(request))
   register(IPC_CHANNELS.cancelDownload, EmptyRequestSchema, () => deps.downloads.cancel())
   register(IPC_CHANNELS.retryFailed, EmptyRequestSchema, () => deps.downloads.retryFailed())

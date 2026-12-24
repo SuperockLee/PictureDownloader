@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { _electron as electron } from 'playwright'
 
 const root = process.cwd()
-const executablePath = join(root, 'release', 'win-unpacked', '豆瓣人物图片下载器.exe')
+const executablePath = join(root, 'release', 'win-unpacked', '豆瓣电影图片下载器.exe')
 const userData = await mkdtemp(join(tmpdir(), 'douban-tp-packaged-smoke-'))
 let app
 try {
@@ -16,7 +16,7 @@ try {
     env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' }
   })
   const page = await app.firstWindow()
-  await page.getByTestId('person-input').waitFor({ timeout: 20_000 })
+  await page.getByTestId('movie-input').waitFor({ timeout: 20_000 })
   const runtime = await app.evaluate(({ app: electronApp }) => ({
     isPackaged: electronApp.isPackaged,
     version: electronApp.getVersion(),

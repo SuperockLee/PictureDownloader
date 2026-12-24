@@ -2,14 +2,14 @@ import type {
   AuthStatus,
   DownloadSnapshot,
   IpcResult,
-  ParsePersonResult,
+  ParseMovieResult,
   SettingsPatch,
   StartDownloadRequest,
   UISettings
 } from './models'
 
 export interface DoubanTpApi {
-  parseImages(input: string): Promise<IpcResult<ParsePersonResult>>
+  parseMovie(input: string): Promise<IpcResult<ParseMovieResult>>
   startDownload(request: StartDownloadRequest): Promise<IpcResult<DownloadSnapshot>>
   cancelDownload(): Promise<IpcResult<DownloadSnapshot>>
   retryFailed(): Promise<IpcResult<DownloadSnapshot>>

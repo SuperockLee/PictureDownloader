@@ -40,23 +40,6 @@ export const ParseMovieResultSchema = z
   .strict()
 export type ParseMovieResult = z.infer<typeof ParseMovieResultSchema>
 
-export const PersonSchema = z
-  .object({
-    id: z.string().regex(/^\d+$/),
-    name: z.string().min(1).max(256),
-    englishName: z.string().max(256).nullable(),
-    detailUrl: z.string().min(1),
-    coverUrl: z.string().min(1).nullable().default(null),
-    occupation: z.string().max(512).nullable().default(null)
-  })
-  .strict()
-export type Person = z.infer<typeof PersonSchema>
-
-export const ParsePersonResultSchema = z
-  .object({ person: PersonSchema, images: z.array(MovieImageSchema).max(20000) })
-  .strict()
-export type ParsePersonResult = z.infer<typeof ParsePersonResultSchema>
-
 export const ItemStatusSchema = z.enum([
   'waiting',
   'downloading',
@@ -140,7 +123,7 @@ export const DownloadSnapshotSchema = z
     version: z.number().int().nonnegative(),
     taskId: z.string().nullable(),
     status: TaskStatusSchema,
-    person: PersonSchema.nullable(),
+    movie: MovieSchema.nullable(),
     rootDir: z.string().nullable(),
     items: z.array(DownloadItemSchema),
     counts: DownloadCountsSchema,
@@ -208,7 +191,7 @@ export const StartDownloadRequestSchema = z
   .strict()
 export type StartDownloadRequest = z.infer<typeof StartDownloadRequestSchema>
 
-export const ParseImagesRequestSchema = z.object({ input: z.string().min(1).max(2048) }).strict()
+export const ParseMovieRequestSchema = z.object({ input: z.string().min(1).max(2048) }).strict()
 export const EmptyRequestSchema = z.object({}).strict()
 export const OpenSourceRequestSchema = z.object({ imageId: z.string().min(1).max(256) }).strict()
 

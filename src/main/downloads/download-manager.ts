@@ -13,7 +13,7 @@ import {
   type DownloadParams,
   type DownloadSnapshot,
   type DownloadTaskStatus,
-  type Person,
+  type Movie,
   type MovieImage
 } from '../../shared/models'
 import { FileCommitter, cleanupStaleParts } from '../filesystem/committer'
@@ -43,7 +43,7 @@ export interface DownloadManagerOptions {
 }
 
 export interface StartDownloadInput {
-  person: Person
+  movie: Movie
   images: MovieImage[]
   rootDir: string
   params?: Partial<DownloadParams>
@@ -67,7 +67,7 @@ interface LoginGate {
 
 interface Task {
   id: string
-  person: Person
+  movie: Movie
   rootDir: string
   params: DownloadParams
   items: InternalItem[]
@@ -232,7 +232,7 @@ export class DownloadManager {
     const params: DownloadParams = { ...this.defaults, ...input.params }
     const task: Task = {
       id: randomUUID(),
-      person: { ...input.person },
+      movie: { ...input.movie },
       rootDir: input.rootDir,
       params,
       items: input.images.map((image) => ({
@@ -259,9 +259,9 @@ export class DownloadManager {
     this.task = task
     this.emit(task)
     try {
-      task.directories = await ensureDownloadDirectories(input.rootDir, input.person.name)
+      task.directories = await ensureDownloadDirectories(input.rootDir, input.movie.name)
       task.rootDir = task.directories.rootDir
-      await cleanupStaleParts([task.directories.targetDir])
+      await cleanupStaleParts(Object.values(task.directories.categories))
     } catch (error) {
       const appError = error instanceof AppError ? error : new AppError('DIRECTORY_CREATE_FAILED', undefined, { cause: error })
       task.status = 'failed'
@@ -311,7 +311,7 @@ export class DownloadManager {
     const allFailedBecausePrepare = task.error?.stage === 'prepare'
     if (task.error?.code === 'DIRECTORY_CREATE_FAILED') {
       try {
-        task.directories = await ensureDownloadDirectories(task.rootDir, task.person.name)
+        task.directories = await ensureDownloadDirectories(task.rootDir, task.movie.name)
       } catch (error) {
         const appError = error instanceof AppError ? error : new AppError('DIRECTORY_CREATE_FAILED', undefined, { cause: error })
         task.error = { code: appError.code, message: appError.message, stage: 'prepare' }
@@ -479,8 +479,8 @@ export class DownloadManager {
             return
           }
 
-          const targetDir = task.directories!.targetDir
-          const tempPath = makePartPath(targetDir)
+          const categoryDir = task.directories!.categories[item.image.category]
+          const tempPath = makePartPath(categoryDir)
           let actualSize = 0
           let sha256 = ''
           try {
@@ -523,7 +523,7 @@ export class DownloadManager {
             })
             const committed = await this.committer.commit({
               tempPath,
-              directory: targetDir,
+              directory: categoryDir,
               fileName: name.fileName,
               sha256,
               size: actualSize
@@ -727,7 +727,7 @@ export class DownloadManager {
         version: 0,
         taskId: null,
         status: 'idle',
-        person: null,
+        movie: null,
         rootDir: null,
         items: [],
         counts: this.counts(null),
@@ -741,7 +741,7 @@ export class DownloadManager {
       version: task.version,
       taskId: task.id,
       status: task.status,
-      person: task.person,
+      movie: task.movie,
       rootDir: task.rootDir,
       items: task.items.map((item) => ({
         id: item.id,

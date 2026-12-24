@@ -3,7 +3,7 @@ import type { DoubanTpApi } from '../shared/api'
 import type { AuthStatus, DownloadSnapshot, SettingsPatch, StartDownloadRequest } from '../shared/models'
 
 const CHANNELS = {
-  parseImages: 'images:parse',
+  parseMovie: 'movie:parse',
   startDownload: 'download:start',
   cancelDownload: 'download:cancel',
   retryFailed: 'download:retry-failed',
@@ -22,7 +22,7 @@ const CHANNELS = {
 } as const
 
 const api: DoubanTpApi = {
-  parseImages: (input) => ipcRenderer.invoke(CHANNELS.parseImages, { input }),
+  parseMovie: (input) => ipcRenderer.invoke(CHANNELS.parseMovie, { input }),
   startDownload: (request: StartDownloadRequest) => ipcRenderer.invoke(CHANNELS.startDownload, request),
   cancelDownload: () => ipcRenderer.invoke(CHANNELS.cancelDownload, {}),
   retryFailed: () => ipcRenderer.invoke(CHANNELS.retryFailed, {}),

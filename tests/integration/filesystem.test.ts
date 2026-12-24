@@ -15,22 +15,23 @@ afterEach(async () => {
 })
 
 describe('download directory preparation', () => {
-  it('creates one person-named folder directly under the selected root and preserves existing files', async () => {
-    const existing = join(directory, '测试_人物', 'keep.jpg')
-    await mkdir(join(directory, '测试_人物'), { recursive: true })
+  it('always creates all three categories, reuses existing directories and preserves files', async () => {
+    const existing = join(directory, '测试_影片', '海报', 'keep.jpg')
+    await mkdir(join(directory, '测试_影片', '海报'), { recursive: true })
     await writeFile(existing, 'existing-bytes')
-    const dirs = await ensureDownloadDirectories(directory, '测试:人物. ')
-    expect(dirs.targetDir).toBe(join(directory, '测试_人物'))
-    expect(await readdir(dirs.targetDir)).toEqual(['keep.jpg'])
+    const dirs = await ensureDownloadDirectories(directory, '测试:影片. ')
+    expect(dirs.movieDir).toBe(join(directory, '测试_影片'))
+    expect(Object.keys(dirs.categories).sort()).toEqual(['poster', 'still', 'wallpaper'])
+    for (const categoryDir of Object.values(dirs.categories)) expect((await stat(categoryDir)).isDirectory()).toBe(true)
     expect(await readFile(existing, 'utf8')).toBe('existing-bytes')
   })
 
   it('neutralizes traversal components and keeps every path inside the selected root', async () => {
-    const dirs = await ensureDownloadDirectories(directory, '../../逃逸/人物?')
-    const rel = relative(resolve(directory), resolve(dirs.targetDir))
+    const dirs = await ensureDownloadDirectories(directory, '../../逃逸/电影?')
+    const rel = relative(resolve(directory), resolve(dirs.movieDir))
     expect(rel === '..' || rel.startsWith('..\\') || isAbsolute(rel)).toBe(false)
-    expect(dirs.targetDir).not.toContain('..\\')
-    expect(dirs.targetDir).not.toContain('../')
+    expect(dirs.movieDir).not.toContain('..\\')
+    expect(dirs.movieDir).not.toContain('../')
   })
 
   it('fails with DIRECTORY_CREATE_FAILED when the root is a file', async () => {

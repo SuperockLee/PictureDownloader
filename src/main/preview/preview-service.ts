@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NetworkClient } from '../network/types'
-import type { ParsePersonResult } from '../../shared/models'
+import type { ParseMovieResult } from '../../shared/models'
 import { doubanImageHeadersForUrl } from '../network/douban-image-headers'
 import type { AdaptiveRequestGate } from '../network/adaptive-request-gate'
 
@@ -36,7 +36,7 @@ export class PreviewService {
     private readonly requestGate: AdaptiveRequestGate | null = null
   ) {}
 
-  register(result: Pick<ParsePersonResult, 'images'>): void {
+  register(result: ParseMovieResult): void {
     this.allowed.clear()
     for (const image of result.images) {
       this.allowed.set(image.id, { thumbnailUrl: image.thumbnailUrl, originalUrl: image.originalUrl })
