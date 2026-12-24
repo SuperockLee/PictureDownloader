@@ -14,12 +14,13 @@ import {
   type DownloadSnapshot,
   type DownloadTaskStatus,
   type Movie,
-  type MovieImage
+  type MovieImage,
+  type Person
 } from '../../shared/models'
 import { FileCommitter, cleanupStaleParts } from '../filesystem/committer'
 import { resolveOriginalFileName } from '../filesystem/filename'
 import { validateImageFile, type ValidatedImage } from '../filesystem/image-validator'
-import { ensureDownloadDirectories, makePartPath, type DownloadDirectories } from '../filesystem/path-safety'
+import { ensureDownloadDirectories, ensurePersonDownloadDirectory, makePartPath, type DownloadDirectories, type PersonDownloadDirectory } from '../filesystem/path-safety'
 import { headersToRecord, type NetworkClient } from '../network/types'
 import { doubanImageHeadersForUrl } from '../network/douban-image-headers'
 import type { AdaptiveRequestGate } from '../network/adaptive-request-gate'
@@ -43,7 +44,8 @@ export interface DownloadManagerOptions {
 }
 
 export interface StartDownloadInput {
-  movie: Movie
+  movie?: Movie
+  person?: Person
   images: MovieImage[]
   rootDir: string
   params?: Partial<DownloadParams>
@@ -67,7 +69,8 @@ interface LoginGate {
 
 interface Task {
   id: string
-  movie: Movie
+  movie: Movie | null
+  person: Person | null
   rootDir: string
   params: DownloadParams
   items: InternalItem[]
@@ -76,7 +79,7 @@ interface Task {
   abortController: AbortController
   active: Set<Promise<void>>
   loginGate: LoginGate | null
-  directories: DownloadDirectories | null
+  directories: DownloadDirectories | PersonDownloadDirectory | null
   error: DownloadSnapshot['error']
   startedAt: number | null
   finishedAt: number | null
@@ -229,10 +232,12 @@ export class DownloadManager {
     if (this.task && !TERMINAL_STATUSES.has(this.task.status)) {
       throw new AppError('FILE_CONFLICT', '已有下载任务正在进行，请等待完成或先取消。')
     }
+    if (!input.movie && !input.person) throw new AppError('INVALID_INPUT')
     const params: DownloadParams = { ...this.defaults, ...input.params }
     const task: Task = {
       id: randomUUID(),
-      movie: { ...input.movie },
+      movie: input.movie ? { ...input.movie } : null,
+      person: input.person ? { ...input.person } : null,
       rootDir: input.rootDir,
       params,
       items: input.images.map((image) => ({
@@ -259,9 +264,17 @@ export class DownloadManager {
     this.task = task
     this.emit(task)
     try {
-      task.directories = await ensureDownloadDirectories(input.rootDir, input.movie.name)
-      task.rootDir = task.directories.rootDir
-      await cleanupStaleParts(Object.values(task.directories.categories))
+      if (input.person) {
+        const directory = await ensurePersonDownloadDirectory(input.rootDir, input.person.name)
+        task.directories = directory
+        task.rootDir = directory.rootDir
+        await cleanupStaleParts([directory.targetDir])
+      } else {
+        const directory = await ensureDownloadDirectories(input.rootDir, input.movie!.name)
+        task.directories = directory
+        task.rootDir = directory.rootDir
+        await cleanupStaleParts(Object.values(directory.categories))
+      }
     } catch (error) {
       const appError = error instanceof AppError ? error : new AppError('DIRECTORY_CREATE_FAILED', undefined, { cause: error })
       task.status = 'failed'
@@ -311,7 +324,9 @@ export class DownloadManager {
     const allFailedBecausePrepare = task.error?.stage === 'prepare'
     if (task.error?.code === 'DIRECTORY_CREATE_FAILED') {
       try {
-        task.directories = await ensureDownloadDirectories(task.rootDir, task.movie.name)
+        task.directories = task.person
+          ? await ensurePersonDownloadDirectory(task.rootDir, task.person.name)
+          : await ensureDownloadDirectories(task.rootDir, task.movie!.name)
       } catch (error) {
         const appError = error instanceof AppError ? error : new AppError('DIRECTORY_CREATE_FAILED', undefined, { cause: error })
         task.error = { code: appError.code, message: appError.message, stage: 'prepare' }
@@ -479,7 +494,9 @@ export class DownloadManager {
             return
           }
 
-          const categoryDir = task.directories!.categories[item.image.category]
+          const categoryDir = task.person
+            ? (task.directories as PersonDownloadDirectory).targetDir
+            : (task.directories as DownloadDirectories).categories[item.image.category]
           const tempPath = makePartPath(categoryDir)
           let actualSize = 0
           let sha256 = ''
@@ -728,6 +745,7 @@ export class DownloadManager {
         taskId: null,
         status: 'idle',
         movie: null,
+        person: null,
         rootDir: null,
         items: [],
         counts: this.counts(null),
@@ -742,6 +760,7 @@ export class DownloadManager {
       taskId: task.id,
       status: task.status,
       movie: task.movie,
+      person: task.person,
       rootDir: task.rootDir,
       items: task.items.map((item) => ({
         id: item.id,

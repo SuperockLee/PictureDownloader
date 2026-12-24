@@ -1,9 +1,11 @@
 import { isAbsolute, relative, resolve } from 'node:path'
 import { dialog, shell, type BrowserWindow } from 'electron'
 import { AppError } from '../../shared/errors'
-import type { AuthStatus, DownloadSnapshot, ParseMovieResult, SettingsPatch, StartDownloadRequest } from '../../shared/models'
+import type { AuthStatus, DownloadSnapshot, ParseMovieResult, ParsePersonResult, SettingsPatch, StartDownloadRequest } from '../../shared/models'
 import type { AuthManager } from '../auth/auth-manager'
 import type { DoubanService } from '../douban/douban-service'
+import type { PersonService } from '../person/person-service'
+import { normalizePersonInput } from '../person/person-input'
 import type { DownloadManager } from '../downloads/download-manager'
 import { sanitizeFileName } from '../filesystem/filename'
 import type { PreviewService } from '../preview/preview-service'
@@ -13,6 +15,7 @@ import type { RuntimeConfig } from './runtime-config'
 export interface AppControllerDependencies {
   config: RuntimeConfig
   douban: DoubanService
+  people: PersonService
   downloads: DownloadManager
   preview: PreviewService
   settings: SettingsStore
@@ -21,22 +24,33 @@ export interface AppControllerDependencies {
 }
 
 export class AppController {
-  private current: ParseMovieResult | null = null
+  private current: { kind: 'movie'; result: ParseMovieResult } | { kind: 'person'; result: ParsePersonResult } | null = null
 
   constructor(private readonly deps: AppControllerDependencies) {}
 
-  async parseMovie(input: string): Promise<ParseMovieResult> {
+  async parseImages(input: string): Promise<ParseMovieResult | ParsePersonResult> {
+    if (!/^\d+$/.test(input.trim())) {
+      try {
+        normalizePersonInput(input)
+        const result = await this.deps.people.parsePerson(input)
+        this.current = { kind: 'person', result }
+        this.deps.preview.register(result)
+        return result
+      } catch (error) {
+        if (!(error instanceof AppError) || error.code !== 'INVALID_INPUT') throw error
+      }
+    }
     const result = await this.deps.douban.parseMovie(input)
-    this.current = result
+    this.current = { kind: 'movie', result }
     this.deps.preview.register(result)
     return result
   }
 
   async startDownload(request: StartDownloadRequest): Promise<DownloadSnapshot> {
-    if (!this.current) throw new AppError('INVALID_INPUT', '请先解析一部电影。')
+    if (!this.current) throw new AppError('INVALID_INPUT', '请先解析一部电影或人物。')
     const requestedIds = [...new Set(request.imageIds)]
     const selectedSet = new Set(requestedIds)
-    const images = this.current.images.filter((image) => selectedSet.has(image.id))
+    const images = this.current.result.images.filter((image) => selectedSet.has(image.id))
     if (!images.length || images.length !== requestedIds.length) {
       throw new AppError('INVALID_INPUT', '所选图片已失效，请重新解析后选择。')
     }
@@ -44,7 +58,7 @@ export class AppController {
       ? { concurrency: request.concurrency, minIntervalMs: 0, responseHeaderTimeoutMs: 4000, bodyIdleTimeoutMs: 4000, itemTimeoutMs: 12000, maxRetries: 2, retryBaseDelayMs: 20, retryMaxDelayMs: 100 }
       : { concurrency: request.concurrency }
     return this.deps.downloads.start({
-      movie: this.current.movie,
+      ...(this.current.kind === 'movie' ? { movie: this.current.result.movie } : { person: this.current.result.person }),
       images,
       rootDir: request.rootDir,
       params
@@ -69,8 +83,8 @@ export class AppController {
 
   async openSaveDirectory(): Promise<boolean> {
     const snapshot = this.deps.downloads.getSnapshot()
-    if (!snapshot.movie || !snapshot.rootDir) return false
-    const movieComponent = sanitizeFileName(snapshot.movie.name).fileName
+    if ((!snapshot.movie && !snapshot.person) || !snapshot.rootDir) return false
+    const movieComponent = sanitizeFileName((snapshot.person ?? snapshot.movie)!.name).fileName
     const root = resolve(snapshot.rootDir)
     const directory = resolve(root, movieComponent)
     const rel = relative(root, directory)
@@ -81,7 +95,7 @@ export class AppController {
   }
 
   async openSource(imageId: string): Promise<boolean> {
-    const image = this.current?.images.find((item) => item.id === imageId)
+    const image = this.current?.result.images.find((item) => item.id === imageId)
     if (!image) throw new AppError('INVALID_INPUT')
     let url: URL
     try {
@@ -89,10 +103,11 @@ export class AppController {
     } catch {
       throw new AppError('INVALID_INPUT')
     }
-    if (!this.deps.config.testMode && (url.protocol !== 'https:' || !(url.hostname === 'douban.com' || url.hostname.endsWith('.douban.com')))) {
+    const doubanHost = url.hostname === 'douban.com' || url.hostname.endsWith('.douban.com')
+    if (!this.deps.config.testMode && (url.protocol !== 'https:' || !doubanHost)) {
       throw new AppError('INVALID_INPUT')
     }
-    if (this.deps.config.testMode && !this.deps.config.allowedSourceSuffixes.some((suffix) => url.hostname === suffix || url.hostname.endsWith(`.${suffix}`))) {
+    if (this.deps.config.testMode && !doubanHost && !this.deps.config.allowedSourceSuffixes.some((suffix) => url.hostname === suffix || url.hostname.endsWith(`.${suffix}`))) {
       throw new AppError('INVALID_INPUT')
     }
     await shell.openExternal(url.toString())

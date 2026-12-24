@@ -38,6 +38,7 @@ import type {
   ImageCategory,
   MovieImage,
   ParseMovieResult,
+  ParsePersonResult,
   UISettings
 } from '../../shared/models'
 import { CATEGORY_LABELS, IMAGE_CATEGORIES } from '../../shared/models'
@@ -62,6 +63,7 @@ const IDLE_SNAPSHOT: DownloadSnapshot = {
   taskId: null,
   status: 'idle',
   movie: null,
+  person: null,
   rootDir: null,
   items: [],
   counts: EMPTY_COUNTS,
@@ -116,7 +118,7 @@ function categoryLabel(category: ImageCategory): string {
 export default function App(): React.JSX.Element {
   const { message } = AntApp.useApp()
   const [input, setInput] = useState('')
-  const [parsed, setParsed] = useState<ParseMovieResult | null>(null)
+  const [parsed, setParsed] = useState<ParseMovieResult | ParsePersonResult | null>(null)
   const [parsing, setParsing] = useState(false)
   const [activeCategory, setActiveCategory] = useState<ImageCategory>('still')
   const [renderedCount, setRenderedCount] = useState(IMAGE_PAGE_SIZE)
@@ -155,12 +157,14 @@ export default function App(): React.JSX.Element {
   }, [message])
 
   const taskActive = isActive(snapshot.status)
+  const personInfo = parsed && 'person' in parsed ? parsed.person : null
+  const movieInfo = parsed && 'movie' in parsed ? parsed.movie : null
   const imagesByCategory = useMemo(() => {
     const grouped: Record<ImageCategory, MovieImage[]> = { still: [], poster: [], wallpaper: [] }
     for (const image of parsed?.images ?? []) grouped[image.category].push(image)
     return grouped
   }, [parsed])
-  const visibleImages = parsed ? imagesByCategory[activeCategory] : []
+  const visibleImages = personInfo ? parsed!.images : parsed ? imagesByCategory[activeCategory] : []
   const displayedImages = visibleImages.slice(0, renderedCount)
   const selectedInCategory = visibleImages.filter((image) => selected.has(image.id)).length
   const allInCategorySelected = visibleImages.length > 0 && selectedInCategory === visibleImages.length
@@ -172,14 +176,14 @@ export default function App(): React.JSX.Element {
     }
     setParsing(true)
     try {
-      const result = unwrap(await api.parseMovie(input))
+      const result = unwrap(await api.parseImages(input))
       setParsed(result)
       setSelected(new Set())
       setPreviewImage(null)
       setSnapshot(IDLE_SNAPSHOT)
       setActiveCategory('still')
       setRenderedCount(IMAGE_PAGE_SIZE)
-      message.success(`已找到《${result.movie.name}》，共 ${result.images.length} 张图片`)
+      message.success('person' in result ? `已找到 ${result.person.name}，共 ${result.images.length} 张图片` : `已找到《${result.movie.name}》，共 ${result.images.length} 张图片`)
     } catch (error) {
       message.error(error instanceof Error ? error.message : '解析失败')
     } finally {
@@ -341,26 +345,37 @@ export default function App(): React.JSX.Element {
       <main className="main-shell">
         <section className={`hero ${parsed ? 'hero-compact' : ''}`}>
           <div className="hero-copy">
-            <div className="eyebrow"><span /> FILM STILLS, KEPT FOREVER</div>
-            <h1>{parsed ? '继续挑选你的画面。' : '把银幕上的光，留在本地。'}</h1>
-            {!parsed && <p>粘贴一部豆瓣电影的链接或 ID，浏览剧照、海报与壁纸，按原始文件名保存真正的原图。</p>}
+            <div className="eyebrow"><span /> FILM & PORTRAITS, KEPT FOREVER</div>
+            <h1>{parsed ? (personInfo ? '继续挑选影人的画面。' : '继续挑选你的画面。') : '把喜欢的画面，留在本地。'}</h1>
+            {!parsed && <p>粘贴豆瓣电影或人物详情页链接、对应 ID。电影按剧照、海报与壁纸分类；人物则解析全部图片并直接保存到人物同名文件夹。</p>}
           </div>
           <div className="search-row">
             <div className="search-box">
               <SearchOutlined className="search-icon" />
-              <Input variant="borderless" size="large" data-testid="movie-input" value={input} onChange={(event) => setInput(event.target.value)} onPressEnter={() => void handleParse()} disabled={taskActive} placeholder="粘贴豆瓣电影链接，或直接输入电影 ID" aria-label="豆瓣电影链接或 ID" />
+              <Input variant="borderless" size="large" data-testid="movie-input" value={input} onChange={(event) => setInput(event.target.value)} onPressEnter={() => void handleParse()} disabled={taskActive} placeholder="粘贴豆瓣电影或人物详情页链接，或输入对应 ID" aria-label="豆瓣电影或人物详情页链接、ID" />
             </div>
-            <Button type="primary" size="large" className="parse-button" data-testid="parse-button" icon={<SearchOutlined />} loading={parsing} disabled={taskActive} onClick={() => void handleParse()}>解析影片</Button>
+            <Button type="primary" size="large" className="parse-button" data-testid="parse-button" icon={<SearchOutlined />} loading={parsing} disabled={taskActive} onClick={() => void handleParse()}>解析图片</Button>
           </div>
-          {parsed && (
+          {parsed && movieInfo && (
             <div className="movie-strip" data-testid="movie-info">
-              <div className="movie-emblem"><span>{parsed.movie.name.slice(0, 1)}</span></div>
+              <div className="movie-emblem"><span>{movieInfo.name.slice(0, 1)}</span></div>
               <div className="movie-title-block">
-                <div className="movie-kicker">DOUBAN SUBJECT · {parsed.movie.id}</div>
-                <h2>{parsed.movie.name}</h2>
-                <div className="movie-meta">{parsed.movie.year && <span>{parsed.movie.year}</span>}<span>{parsed.images.length} 张图片</span><span>仅下载原图</span></div>
+                <div className="movie-kicker">DOUBAN SUBJECT · {movieInfo.id}</div>
+                <h2>{movieInfo.name}</h2>
+                <div className="movie-meta">{movieInfo.year && <span>{movieInfo.year}</span>}<span>{parsed.images.length} 张图片</span><span>仅下载原图</span></div>
               </div>
               <button className="source-link" onClick={() => { const first = parsed.images[0]; if (first) void openSource(first) }}><LinkOutlined /> 来源页面</button>
+            </div>
+          )}
+          {parsed && personInfo && (
+            <div className="movie-strip" data-testid="movie-info">
+              <div className="movie-emblem"><span>{personInfo.name.slice(0, 1)}</span></div>
+              <div className="movie-title-block">
+                <div className="movie-kicker">DOUBAN PERSON · {personInfo.id}</div>
+                <h2>{personInfo.name}</h2>
+                <div className="movie-meta">{personInfo.englishName && <span>{personInfo.englishName}</span>}<span>{parsed.images.length} 张图片</span><span>仅下载原图</span></div>
+              </div>
+              <button className="source-link" onClick={() => { const first = parsed.images[0]; if (first) void openSource(first) }}><LinkOutlined /> 人物来源页</button>
             </div>
           )}
         </section>
@@ -369,34 +384,38 @@ export default function App(): React.JSX.Element {
           <section className="landing-grid">
             <div className="steps-panel">
               <div className="section-label">HOW IT WORKS</div>
-              <h2>三步，把喜欢的画面收进文件夹。</h2>
+              <h2>三步，把电影或影人的画面收进文件夹。</h2>
               <div className="steps">
-                <div className="step-card"><span className="step-no">01</span><div><strong>解析电影</strong><p>支持详情页链接与纯数字电影 ID，只访问豆瓣电影官方域名。</p></div></div>
-                <div className="step-card"><span className="step-no">02</span><div><strong>按类挑选</strong><p>剧照、海报、壁纸分开展示，点击即可看大图与原始尺寸。</p></div></div>
-                <div className="step-card"><span className="step-no">03</span><div><strong>原图入库</strong><p>流式校验并安全命名，重复图片跳过，同名图片自动编号。</p></div></div>
+                <div className="step-card"><span className="step-no">01</span><div><strong>解析电影或人物</strong><p>电影链接继续解析三类图片；人物详情页链接解析该人物全部图片。</p></div></div>
+                <div className="step-card"><span className="step-no">02</span><div><strong>挑选图片</strong><p>电影按剧照、海报、壁纸分类；人物图片统一展示，均支持全选与大图预览。</p></div></div>
+                <div className="step-card"><span className="step-no">03</span><div><strong>原图入库</strong><p>电影保留分类目录；人物原图直接保存到所选目录下的人物同名文件夹。</p></div></div>
               </div>
             </div>
             <div className="poster-composition" aria-hidden="true">
               <div className="poster-card poster-a"><span>STILL 01</span><div className="sun-disc" /></div>
               <div className="poster-card poster-b"><span>POSTER</span><div className="horizon" /></div>
               <div className="poster-card poster-c"><span>WALLPAPER</span><div className="light-beam" /></div>
-              <div className="composition-caption">THREE COLLECTIONS · ONE FILM</div>
+              <div className="composition-caption">FILMS · PORTRAITS · ORIGINALS</div>
             </div>
           </section>
         ) : (
           <div className={`workspace ${snapshot.status !== 'idle' ? 'with-status' : ''}`}>
             <section className="gallery-panel">
               <div className="gallery-head">
-                <div className="category-tabs" role="tablist" aria-label="图片分类">
-                  {IMAGE_CATEGORIES.map((category) => (
-                    <button key={category} role="tab" aria-selected={activeCategory === category} data-testid={`tab-${category}`} className={`category-tab ${activeCategory === category ? 'active' : ''}`} onClick={() => changeCategory(category)}>
-                      <span>{categoryLabel(category)}</span><b>{imagesByCategory[category].length}</b>
-                    </button>
-                  ))}
-                </div>
+                {personInfo ? (
+                  <div className="gallery-title"><strong>全部图片</strong><span data-testid="total-image-count">{visibleImages.length} 张</span></div>
+                ) : (
+                  <div className="category-tabs" role="tablist" aria-label="图片分类">
+                    {IMAGE_CATEGORIES.map((category) => (
+                      <button key={category} role="tab" aria-selected={activeCategory === category} data-testid={`tab-${category}`} className={`category-tab ${activeCategory === category ? 'active' : ''}`} onClick={() => changeCategory(category)}>
+                        <span>{categoryLabel(category)}</span><b>{imagesByCategory[category].length}</b>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <label className="select-all">
                   <Checkbox checked={allInCategorySelected} indeterminate={selectedInCategory > 0 && !allInCategorySelected} disabled={visibleImages.length === 0 || taskActive} onChange={(event) => toggleCategory(event.target.checked)}>
-                    {allInCategorySelected ? '取消本类' : '全选本类'}
+                    {personInfo ? (allInCategorySelected ? '取消全选' : '全选全部图片') : (allInCategorySelected ? '取消本类' : '全选本类')}
                   </Checkbox>
                 </label>
               </div>
@@ -409,7 +428,7 @@ export default function App(): React.JSX.Element {
                     return (
                       <article key={image.id} className={`image-card ${isSelected ? 'selected' : ''}`} data-testid={`image-card-${image.id}`}>
                         <button className="image-stage" aria-label={`查看 ${image.id} 大图`} onClick={() => { setPreviewImage(image); setPreviewOriginal(true) }}>
-                          <Image loading="lazy" src={api.previewUrl(image.id, 'thumbnail')} alt={`${categoryLabel(image.category)} ${index + 1}`} preview={false} fallback="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='100%25' height='100%25' fill='%23e7e0d3'/%3E%3C/svg%3E" />
+                          <Image loading="lazy" src={api.previewUrl(image.id, 'thumbnail')} alt={`${personInfo?.name ?? categoryLabel(image.category)} ${index + 1}`} preview={false} fallback="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='100%25' height='100%25' fill='%23e7e0d3'/%3E%3C/svg%3E" />
                           {!image.originalUrl && <span className="no-original">原图地址缺失</span>}
                           <span className="view-hint"><PictureOutlined /> 查看大图</span>
                         </button>
@@ -426,15 +445,15 @@ export default function App(): React.JSX.Element {
                   {renderedCount < visibleImages.length && (
                     <div className="load-more-row">
                       <Button data-testid="load-more-images" onClick={() => setRenderedCount((count) => count + IMAGE_PAGE_SIZE)}>
-                        加载更多{categoryLabel(activeCategory)}
+                        加载更多{personInfo ? '图片' : categoryLabel(activeCategory)}
                       </Button>
                       <span>已显示 {displayedImages.length} / {visibleImages.length} 张，逐批加载可降低访问频率</span>
                     </div>
                   )}
                 </>
               ) : (
-                <div className="empty-category" data-testid={`empty-${activeCategory}`}>
-                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`这个分类暂时没有${categoryLabel(activeCategory)}（0 张图片）`} />
+                <div className="empty-category" data-testid={personInfo ? 'empty-images' : `empty-${activeCategory}`}>
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={personInfo ? '这位人物暂时没有可浏览的图片（0 张图片）' : `这个分类暂时没有${categoryLabel(activeCategory)}（0 张图片）`} />
                 </div>
               )}
             </section>
@@ -456,12 +475,12 @@ export default function App(): React.JSX.Element {
                   <div><b>{snapshot.counts.cancelled}</b><span>取消</span></div>
                 </div>
                 {(snapshot.counts.downloading > 0 || snapshot.counts.retryWaiting > 0) && <div className="live-note"><Spin size="small" /><span>{snapshot.counts.downloading} 张正在获取{snapshot.counts.retryWaiting ? ` · ${snapshot.counts.retryWaiting} 张等待重试` : ''}</span></div>}
-                {failedItems.length > 0 && <div className="failed-list"><div className="failed-title">未完成项目</div>{failedItems.map((item) => <div className="failed-row" key={item.id}><span>{categoryLabel(item.category)} · {item.title}</span><small>{item.errorMessage || '下载失败'}</small></div>)}</div>}
+                {failedItems.length > 0 && <div className="failed-list"><div className="failed-title">未完成项目</div>{failedItems.map((item) => <div className="failed-row" key={item.id}><span>{personInfo ? '人物图片' : categoryLabel(item.category)} · {item.title}</span><small>{item.errorMessage || '下载失败'}</small></div>)}</div>}
                 <div className="task-actions">
                   {snapshot.status === 'awaiting_login' && <Button type="primary" icon={<LoginOutlined />} data-testid="relogin-button" onClick={() => void requestLogin()}>重新登录</Button>}
                   {taskActive && snapshot.status !== 'cancelling' && <Button danger icon={<StopOutlined />} data-testid="cancel-button" onClick={() => void cancelDownload()}>取消任务</Button>}
                   {canRetry && (failedItems.length > 0 || snapshot.status === 'failed') && <Button type="primary" icon={<ReloadOutlined />} data-testid="retry-button" onClick={() => void retryFailed()}>重试失败项</Button>}
-                  {snapshot.status !== 'running' && snapshot.status !== 'cancelling' && snapshot.movie && <Button icon={<FolderOpenOutlined />} data-testid="open-directory-button" onClick={() => void openDirectory()}>打开保存目录</Button>}
+                  {snapshot.status !== 'running' && snapshot.status !== 'cancelling' && (snapshot.movie || snapshot.person) && <Button icon={<FolderOpenOutlined />} data-testid="open-directory-button" onClick={() => void openDirectory()}>打开保存目录</Button>}
                 </div>
                 {snapshot.status === 'completed' && <div className="task-success" data-testid="task-completed"><CheckOutlined /> 原图已安全保存到本地。</div>}
               </aside>
@@ -485,7 +504,7 @@ export default function App(): React.JSX.Element {
         </footer>
       )}
 
-      <Modal open={previewImage !== null} onCancel={() => setPreviewImage(null)} footer={null} width={980} centered destroyOnHidden className="preview-modal" title={previewImage ? `${categoryLabel(previewImage.category)} · ${previewImage.id}` : ''}>
+      <Modal open={previewImage !== null} onCancel={() => setPreviewImage(null)} footer={null} width={980} centered destroyOnHidden className="preview-modal" title={previewImage ? `${personInfo?.name ?? categoryLabel(previewImage.category)} · ${previewImage.id}` : ''}>
         {previewImage && (
           <div className="preview-layout" data-testid="preview-modal">
             <div className="preview-canvas"><img key={previewUrl} src={previewUrl} alt="大图预览" onError={() => { if (previewOriginal) setPreviewOriginal(false) }} /></div>

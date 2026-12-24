@@ -11,6 +11,11 @@ export interface DownloadDirectories {
   categories: Record<ImageCategory, string>
 }
 
+export interface PersonDownloadDirectory {
+  rootDir: string
+  targetDir: string
+}
+
 function isInside(parent: string, child: string): boolean {
   const rel = relative(parent, child)
   return rel !== '' && !rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel)
@@ -65,6 +70,32 @@ export async function ensureDownloadDirectories(rootInput: string, movieName: st
       categories[category] = dir
     }
     return { rootDir, movieDir, categories }
+  } catch (error) {
+    if (error instanceof AppError) throw error
+    throw new AppError('DIRECTORY_CREATE_FAILED', undefined, { cause: error })
+  }
+}
+
+/** Person mode creates only <root>/<person name>/ and stores every original directly inside. */
+export async function ensurePersonDownloadDirectory(rootInput: string, personName: string): Promise<PersonDownloadDirectory> {
+  try {
+    if (!rootInput || !isAbsolute(rootInput)) throw new Error('Root directory must be absolute')
+    const rootDir = resolve(rootInput)
+    const rootStat = await stat(rootDir).catch(async (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') {
+        await mkdir(rootDir, { recursive: true })
+        return stat(rootDir)
+      }
+      throw error
+    })
+    if (!rootStat.isDirectory()) throw new Error('Root path is not a directory')
+    const personComponent = sanitizeFileName(personName).fileName
+    const targetDir = safeChildPath(rootDir, personComponent)
+    await mkdir(targetDir, { recursive: true })
+    const realRoot = await realpath(rootDir)
+    const realTarget = await realpath(targetDir)
+    if (!isInside(realRoot, realTarget)) throw new Error('Person directory escaped root')
+    return { rootDir, targetDir }
   } catch (error) {
     if (error instanceof AppError) throw error
     throw new AppError('DIRECTORY_CREATE_FAILED', undefined, { cause: error })
