@@ -4,6 +4,7 @@ import type {
   IpcResult,
   ParseMovieResult,
   ParsePersonResult,
+  SearchCandidate,
   SettingsPatch,
   StartDownloadRequest,
   UISettings
@@ -11,6 +12,7 @@ import type {
 
 export interface DoubanTpApi {
   parseImages(input: string): Promise<IpcResult<ParseMovieResult | ParsePersonResult>>
+  searchImages(query: string): Promise<IpcResult<SearchCandidate[]>>
   startDownload(request: StartDownloadRequest): Promise<IpcResult<DownloadSnapshot>>
   cancelDownload(): Promise<IpcResult<DownloadSnapshot>>
   retryFailed(): Promise<IpcResult<DownloadSnapshot>>

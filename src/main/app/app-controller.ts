@@ -1,7 +1,7 @@
 import { isAbsolute, relative, resolve } from 'node:path'
 import { dialog, shell, type BrowserWindow } from 'electron'
 import { AppError } from '../../shared/errors'
-import type { AuthStatus, DownloadSnapshot, ParseMovieResult, ParsePersonResult, SettingsPatch, StartDownloadRequest } from '../../shared/models'
+import type { AuthStatus, DownloadSnapshot, ParseMovieResult, ParsePersonResult, SearchCandidate, SettingsPatch, StartDownloadRequest } from '../../shared/models'
 import type { AuthManager } from '../auth/auth-manager'
 import type { DoubanService } from '../douban/douban-service'
 import type { PersonService } from '../person/person-service'
@@ -10,12 +10,14 @@ import type { DownloadManager } from '../downloads/download-manager'
 import { sanitizeFileName } from '../filesystem/filename'
 import type { PreviewService } from '../preview/preview-service'
 import type { SettingsStore } from '../settings/settings-store'
+import type { SearchService } from '../search/search-service'
 import type { RuntimeConfig } from './runtime-config'
 
 export interface AppControllerDependencies {
   config: RuntimeConfig
   douban: DoubanService
   people: PersonService
+  search: SearchService
   downloads: DownloadManager
   preview: PreviewService
   settings: SettingsStore
@@ -44,6 +46,12 @@ export class AppController {
     this.current = { kind: 'movie', result }
     this.deps.preview.register(result)
     return result
+  }
+
+  async searchImages(query: string): Promise<SearchCandidate[]> {
+    const result = await this.deps.search.search(query)
+    this.deps.preview.registerSearchCandidates(result.previews)
+    return result.candidates
   }
 
   async startDownload(request: StartDownloadRequest): Promise<DownloadSnapshot> {

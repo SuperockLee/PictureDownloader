@@ -9,6 +9,7 @@ const TestConfigSchema = z
     mobileAssetOrigin: z.string().min(1).optional(),
     personApiOrigin: z.string().min(1).optional(),
     personageApiOrigin: z.string().min(1).optional(),
+    searchOrigin: z.string().min(1).optional(),
     loginUrl: z.string().min(1).optional(),
     successUrlPattern: z.string().min(1).optional(),
     allowedImageSuffixes: z.array(z.string().min(1)).optional(),
@@ -28,6 +29,7 @@ export interface RuntimeConfig {
   mobileAssetOrigin: string | null
   personApiOrigin: string | null
   personageApiOrigin: string | null
+  searchOrigin: string | null
   loginUrl: string
   successUrlPattern: string | null
   allowedImageSuffixes: string[]
@@ -51,6 +53,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv, packaged: boolean): Ru
     mobileAssetOrigin: null,
     personApiOrigin: null,
     personageApiOrigin: null,
+    searchOrigin: null,
     loginUrl: 'https://accounts.douban.com/passport/login',
     successUrlPattern: null,
     allowedImageSuffixes: ['doubanio.com', 'douban.com'],

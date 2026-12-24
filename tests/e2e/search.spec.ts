@@ -1,0 +1,103 @@
+import { createServer, type ServerResponse } from 'node:http'
+import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from 'playwright/test'
+
+test.describe.configure({ mode: 'serial' })
+
+const ROOT = process.cwd()
+const JPEG = await readFile(join(ROOT, 'tests/fixtures/images/valid.jpg'))
+const DETAIL = await readFile(join(ROOT, 'tests/fixtures/person-detail.json'), 'utf8')
+const PAGE1 = await readFile(join(ROOT, 'tests/fixtures/person-photos-page1.json'), 'utf8')
+const PAGE2 = await readFile(join(ROOT, 'tests/fixtures/person-photos-page2.json'), 'utf8')
+
+interface Harness { app: ElectronApplication; page: Page; close(): Promise<void> }
+
+async function startHarness(): Promise<Harness> {
+  let baseUrl = ''
+  const server = createServer((request, response: ServerResponse) => {
+    const url = new URL(request.url ?? '/', baseUrl)
+    if (url.pathname === '/j/subject_suggest') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify([
+        { title: '银幕测试片', sub_title: 'Screen Test Movie', year: '1994', img: `${baseUrl}/view/photo/s/public/p9001.jpg`, id: '1292052', type: 'movie' },
+        { title: '蒂姆·罗宾斯', sub_title: 'Tim Robbins', img: `${baseUrl}/view/photo/s/public/p17525.jpg`, id: '1054521', type: 'celebrity' }
+      ]))
+      return
+    }
+    if (url.pathname === '/subject/1292052/') {
+      const movie = { name: '银幕测试片', year: 1994, images: [
+        { id: 'movie-still', category: 'still', thumbnailUrl: `${baseUrl}/view/photo/s/public/p9002.jpg`, originalUrl: `${baseUrl}/view/photo/raw/public/p9002.jpg`, sourceUrl: `${baseUrl}/photos/photo/9002/`, width: 320, height: 200 },
+        { id: 'movie-poster', category: 'poster', thumbnailUrl: `${baseUrl}/view/photo/s/public/p9003.jpg`, originalUrl: `${baseUrl}/view/photo/raw/public/p9003.jpg`, sourceUrl: `${baseUrl}/photos/photo/9003/`, width: 320, height: 200 }
+      ] }
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<h1>银幕测试片</h1><script id="douban-tp-data" type="application/json">${JSON.stringify(movie)}</script>`); return
+    }
+    if (url.pathname === '/rexxar/api/v2/celebrity/1054521') {
+      response.writeHead(200, { 'content-type': 'application/json' }); response.end(DETAIL); return
+    }
+    if (url.pathname === '/rexxar/api/v2/celebrity/1054521/photos') {
+      response.writeHead(200, { 'content-type': 'application/json' }); response.end(url.searchParams.get('start') === '2' ? PAGE2 : PAGE1); return
+    }
+    if (url.pathname.startsWith('/view/photo/')) {
+      response.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': String(JPEG.length) }); response.end(JPEG); return
+    }
+    response.writeHead(404); response.end('not found')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('no port')
+  baseUrl = `http://127.0.0.1:${address.port}`
+  const baseDir = await mkdtemp(join(tmpdir(), 'douban-tp-search-e2e-'))
+  const userData = join(baseDir, 'user-data'); await mkdir(userData, { recursive: true })
+  const configPath = join(baseDir, 'config.json')
+  await writeFile(configPath, JSON.stringify({
+    detailOrigin: baseUrl, mobileApiOrigin: `${baseUrl}/rexxar/api/v2/movie`, mobileAssetOrigin: baseUrl,
+    personApiOrigin: `${baseUrl}/rexxar/api/v2/celebrity`, personageApiOrigin: `${baseUrl}/rexxar/api/v2/personage`, searchOrigin: baseUrl,
+    allowedImageSuffixes: ['127.0.0.1'], allowedSourceSuffixes: ['127.0.0.1'], cookieDomainSuffixes: ['127.0.0.1'], fastDownloads: true
+  }))
+  const app = await electron.launch({ args: ['--no-sandbox', '.'], cwd: ROOT, env: { ...process.env, DOUBAN_TP_E2E: '1', DOUBAN_TP_E2E_CONFIG: configPath, DOUBAN_TP_E2E_USER_DATA: userData, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' } })
+  const page = await app.firstWindow(); await page.getByTestId('movie-input').waitFor({ timeout: 12_000 })
+  return { app, page, async close() { await app.close().catch(() => undefined); await new Promise<void>((resolve) => server.close(() => resolve())); await rm(baseDir, { recursive: true, force: true }) } }
+}
+
+async function search(page: Page): Promise<void> {
+  await page.getByTestId('movie-input').fill('银幕与蒂姆')
+  await page.getByTestId('parse-button').click()
+  await expect(page.getByTestId('search-results')).toBeVisible()
+  await expect(page.getByTestId('search-result-count')).toContainText('2 个候选')
+  await expect(page.getByTestId('search-group-movie')).toBeVisible()
+  await expect(page.getByTestId('search-group-person')).toBeVisible()
+}
+
+test('名称搜索按电影和人物分组展示候选及预览图', async () => {
+  const harness = await startHarness()
+  try {
+    await search(harness.page)
+    const poster = harness.page.getByTestId('search-candidate-movie-1292052').locator('img')
+    await expect.poll(() => poster.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320)
+  } finally { await harness.close() }
+})
+
+test('点击电影候选后自动进入现有电影解析和三类分类界面', async () => {
+  const harness = await startHarness()
+  try {
+    await search(harness.page)
+    await harness.page.getByTestId('search-candidate-movie-1292052').click()
+    await expect(harness.page.getByTestId('movie-info')).toContainText('银幕测试片')
+    await expect(harness.page.getByTestId('tab-still')).toContainText('1')
+    await expect(harness.page.getByTestId('tab-poster')).toContainText('1')
+    await expect(harness.page.getByTestId('search-results')).toHaveCount(0)
+  } finally { await harness.close() }
+})
+
+test('点击人物候选后自动解析该人物全部图片', async () => {
+  const harness = await startHarness()
+  try {
+    await search(harness.page)
+    await harness.page.getByTestId('search-candidate-person-1054521').click()
+    await expect(harness.page.getByTestId('movie-info')).toContainText('蒂姆·罗宾斯')
+    await expect(harness.page.getByTestId('total-image-count')).toContainText('3 张')
+    await expect(harness.page.getByTestId('search-results')).toHaveCount(0)
+  } finally { await harness.close() }
+})

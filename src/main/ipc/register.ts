@@ -5,6 +5,7 @@ import {
   EmptyRequestSchema,
   OpenSourceRequestSchema,
   ParseImagesRequestSchema,
+  SearchImagesRequestSchema,
   SettingsPatchSchema,
   StartDownloadRequestSchema,
   type IpcResult
@@ -16,6 +17,7 @@ import type { SettingsStore } from '../settings/settings-store'
 
 export const IPC_CHANNELS = {
   parseImages: 'images:parse',
+  searchImages: 'images:search',
   startDownload: 'download:start',
   cancelDownload: 'download:cancel',
   retryFailed: 'download:retry-failed',
@@ -62,6 +64,7 @@ export function registerIpc(deps: IpcDependencies): () => void {
   }
 
   register(IPC_CHANNELS.parseImages, ParseImagesRequestSchema, ({ input }) => deps.controller.parseImages(input))
+  register(IPC_CHANNELS.searchImages, SearchImagesRequestSchema, ({ query }) => deps.controller.searchImages(query))
   register(IPC_CHANNELS.startDownload, StartDownloadRequestSchema, (request) => deps.controller.startDownload(request))
   register(IPC_CHANNELS.cancelDownload, EmptyRequestSchema, () => deps.downloads.cancel())
   register(IPC_CHANNELS.retryFailed, EmptyRequestSchema, () => deps.downloads.retryFailed())

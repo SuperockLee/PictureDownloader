@@ -43,6 +43,7 @@ import type {
   MovieImage,
   ParseMovieResult,
   ParsePersonResult,
+  SearchCandidate,
   UISettings
 } from '../../shared/models'
 import { CATEGORY_LABELS, IMAGE_CATEGORIES } from '../../shared/models'
@@ -174,6 +175,8 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
   const [input, setInput] = useState('')
   const [parsed, setParsed] = useState<ParseMovieResult | ParsePersonResult | null>(null)
   const [parsing, setParsing] = useState(false)
+  const [searching, setSearching] = useState(false)
+  const [searchResults, setSearchResults] = useState<SearchCandidate[] | null>(null)
   const [activeCategory, setActiveCategory] = useState<ImageCategory>('still')
   const [renderedCount, setRenderedCount] = useState(IMAGE_PAGE_SIZE)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -224,14 +227,12 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
   const selectedInGallery = allGalleryImages.filter((image) => selected.has(image.id)).length
   const allImagesSelected = allGalleryImages.length > 0 && selectedInGallery === allGalleryImages.length
 
-  const handleParse = async (): Promise<void> => {
-    if (!input.trim()) {
-      message.warning('请粘贴豆瓣电影详情页链接或输入电影 ID')
-      return
-    }
+  const parseReference = async (value: string, displayValue = value): Promise<void> => {
+    setInput(displayValue)
+    setSearchResults(null)
     setParsing(true)
     try {
-      const result = unwrap(await api.parseImages(input))
+      const result = unwrap(await api.parseImages(value))
       setParsed(result)
       setSelected(new Set())
       setPreviewImage(null)
@@ -244,6 +245,34 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
     } finally {
       setParsing(false)
     }
+  }
+
+  const handleSearch = async (query: string): Promise<void> => {
+    setSearchResults(null)
+    setParsed(null)
+    setSelected(new Set())
+    setSnapshot(IDLE_SNAPSHOT)
+    setSearching(true)
+    try {
+      const results = unwrap(await api.searchImages(query))
+      setSearchResults(results)
+      if (!results.length) message.info('没有找到匹配的电影或人物，请尝试更完整的名称')
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '搜索失败')
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  const handleParse = async (): Promise<void> => {
+    const value = input.trim()
+    if (!value) {
+      message.warning('请输入豆瓣电影或人物名称、详情页链接或对应 ID')
+      return
+    }
+    const directReference = /^\d+$/.test(value) || /^https?:\/\//i.test(value)
+    if (directReference) await parseReference(value)
+    else await handleSearch(value)
   }
 
   const toggleImage = (imageId: string, checked: boolean): void => {
@@ -402,14 +431,14 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
           <div className="hero-copy">
             <div className="eyebrow"><span /> FILM & PORTRAITS, KEPT FOREVER</div>
             <h1>{parsed ? (personInfo ? '继续挑选影人的画面。' : '继续挑选你的画面。') : '把喜欢的画面，留在本地。'}</h1>
-            {!parsed && <p>粘贴豆瓣电影或人物详情页链接、对应 ID。电影按剧照、海报与壁纸分类；人物则解析全部图片并直接保存到人物同名文件夹。</p>}
+            {!parsed && <p>直接输入电影名或人名搜索候选，也可以粘贴豆瓣详情页链接或 ID。电影按剧照、海报与壁纸分类；人物解析全部图片并保存到人物同名文件夹。</p>}
           </div>
           <div className="search-row">
             <div className="search-box">
               <SearchOutlined className="search-icon" />
-              <Input variant="borderless" size="large" data-testid="movie-input" value={input} onChange={(event) => setInput(event.target.value)} onPressEnter={() => void handleParse()} disabled={taskActive} placeholder="粘贴豆瓣电影或人物详情页链接，或输入对应 ID" aria-label="豆瓣电影或人物详情页链接、ID" />
+              <Input variant="borderless" size="large" data-testid="movie-input" value={input} onChange={(event) => setInput(event.target.value)} onPressEnter={() => void handleParse()} disabled={taskActive} placeholder="输入电影名、人名，或粘贴豆瓣详情页链接 / ID" aria-label="豆瓣电影名、人名、详情页链接或 ID" />
             </div>
-            <Button type="primary" size="large" className="parse-button" data-testid="parse-button" icon={<SearchOutlined />} loading={parsing} disabled={taskActive} onClick={() => void handleParse()}>解析图片</Button>
+            <Button type="primary" size="large" className="parse-button" data-testid="parse-button" icon={<SearchOutlined />} loading={parsing || searching} disabled={taskActive} onClick={() => void handleParse()}>解析图片</Button>
           </div>
           {parsed && movieInfo && (
             <div className="movie-strip" data-testid="movie-info">
@@ -435,7 +464,54 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
           )}
         </section>
 
-        {!parsed ? (
+        {!parsed && searchResults !== null && (
+          <section className="search-results-panel" data-testid="search-results">
+            <div className="search-results-head">
+              <div>
+                <div className="section-label">DOUBAN SEARCH</div>
+                <h2>请选择要解析的电影或人物</h2>
+              </div>
+              <span data-testid="search-result-count">共 {searchResults.length} 个候选</span>
+            </div>
+            {searchResults.length === 0 ? (
+              <div className="search-results-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有找到匹配的电影或人物" /></div>
+            ) : (
+              <div className="search-result-groups">
+                {(['movie', 'person'] as const).map((type) => {
+                  const group = searchResults.filter((candidate) => candidate.type === type)
+                  if (!group.length) return null
+                  return (
+                    <div className="search-result-group" key={type} data-testid={`search-group-${type}`}>
+                      <h3>{type === 'movie' ? '电影' : '人物'} <span>{group.length}</span></h3>
+                      <div className="search-candidate-grid">
+                        {group.map((candidate) => (
+                          <button
+                            key={`${candidate.type}-${candidate.id}`}
+                            className="search-candidate"
+                            data-testid={`search-candidate-${candidate.type}-${candidate.id}`}
+                            onClick={() => void parseReference(candidate.reference, candidate.title)}
+                          >
+                            <span className="search-candidate-poster">
+                              <img loading="lazy" src={api.previewUrl(candidate.previewId, 'thumbnail')} alt="" onError={(event) => { event.currentTarget.style.display = 'none' }} />
+                              <b>{candidate.title.slice(0, 1)}</b>
+                            </span>
+                            <span className="search-candidate-copy">
+                              <strong>{candidate.title}</strong>
+                              <small>{candidate.year ? `${candidate.year} · ` : ''}{candidate.subtitle || candidate.id}</small>
+                            </span>
+                            <span className="search-candidate-arrow">选择 →</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {!parsed && searchResults === null ? (
           <section className="landing-grid">
             <div className="steps-panel">
               <div className="section-label">HOW IT WORKS</div>

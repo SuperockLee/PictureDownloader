@@ -57,6 +57,19 @@ export const ParsePersonResultSchema = z
   .strict()
 export type ParsePersonResult = z.infer<typeof ParsePersonResultSchema>
 
+export const SearchCandidateSchema = z
+  .object({
+    id: z.string().regex(/^\d+$/),
+    type: z.enum(['movie', 'person']),
+    title: z.string().min(1).max(256),
+    subtitle: z.string().max(512).nullable(),
+    year: z.string().max(16).nullable(),
+    reference: z.string().min(1),
+    previewId: z.string().min(1)
+  })
+  .strict()
+export type SearchCandidate = z.infer<typeof SearchCandidateSchema>
+
 export const ItemStatusSchema = z.enum([
   'waiting',
   'downloading',
@@ -210,6 +223,7 @@ export const StartDownloadRequestSchema = z
 export type StartDownloadRequest = z.infer<typeof StartDownloadRequestSchema>
 
 export const ParseImagesRequestSchema = z.object({ input: z.string().min(1).max(2048) }).strict()
+export const SearchImagesRequestSchema = z.object({ query: z.string().min(1).max(256) }).strict()
 export const EmptyRequestSchema = z.object({}).strict()
 export const OpenSourceRequestSchema = z.object({ imageId: z.string().min(1).max(256) }).strict()
 

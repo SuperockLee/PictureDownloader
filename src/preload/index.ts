@@ -4,6 +4,7 @@ import type { AuthStatus, DownloadSnapshot, SettingsPatch, StartDownloadRequest 
 
 const CHANNELS = {
   parseImages: 'images:parse',
+  searchImages: 'images:search',
   startDownload: 'download:start',
   cancelDownload: 'download:cancel',
   retryFailed: 'download:retry-failed',
@@ -23,6 +24,7 @@ const CHANNELS = {
 
 const api: DoubanTpApi = {
   parseImages: (input) => ipcRenderer.invoke(CHANNELS.parseImages, { input }),
+  searchImages: (query) => ipcRenderer.invoke(CHANNELS.searchImages, { query }),
   startDownload: (request: StartDownloadRequest) => ipcRenderer.invoke(CHANNELS.startDownload, request),
   cancelDownload: () => ipcRenderer.invoke(CHANNELS.cancelDownload, {}),
   retryFailed: () => ipcRenderer.invoke(CHANNELS.retryFailed, {}),

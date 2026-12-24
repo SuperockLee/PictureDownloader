@@ -43,6 +43,13 @@ export class PreviewService {
     }
   }
 
+  registerSearchCandidates(candidates: Array<{ previewId: string; thumbnailUrl: string }>): void {
+    this.allowed.clear()
+    for (const candidate of candidates) {
+      this.allowed.set(candidate.previewId, { thumbnailUrl: candidate.thumbnailUrl, originalUrl: null })
+    }
+  }
+
   getPreviewUrl(imageId: string, kind: 'thumbnail' | 'original'): string {
     return `app-media://image/${encodeURIComponent(imageId)}?kind=${kind}`
   }
