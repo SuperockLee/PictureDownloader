@@ -5,7 +5,7 @@ import { SearchService } from '../../src/main/search/search-service'
 
 const config: RuntimeConfig = {
   testMode: false, detailOrigin: null, photoOrigin: null, mobileApiOrigin: null, mobileAssetOrigin: null,
-  personApiOrigin: null, personageApiOrigin: null, searchOrigin: null,
+  personApiOrigin: null, personageApiOrigin: null, searchOrigin: null, albumApiOrigin: null,
   loginUrl: 'https://accounts.douban.com/passport/login', successUrlPattern: null,
   allowedImageSuffixes: ['doubanio.com', 'douban.com'], allowedSourceSuffixes: ['movie.douban.com'],
   loginAllowedOrigins: ['https://accounts.douban.com'], cookieDomainSuffixes: ['douban.com'], authCookieNames: ['dbcl2'], fastDownloads: false

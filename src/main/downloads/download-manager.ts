@@ -15,7 +15,8 @@ import {
   type DownloadTaskStatus,
   type Movie,
   type MovieImage,
-  type Person
+  type Person,
+  type Album
 } from '../../shared/models'
 import { FileCommitter, cleanupStaleParts } from '../filesystem/committer'
 import { resolveOriginalFileName } from '../filesystem/filename'
@@ -46,6 +47,7 @@ export interface DownloadManagerOptions {
 export interface StartDownloadInput {
   movie?: Movie
   person?: Person
+  album?: Album
   images: MovieImage[]
   rootDir: string
   params?: Partial<DownloadParams>
@@ -71,6 +73,7 @@ interface Task {
   id: string
   movie: Movie | null
   person: Person | null
+  album: Album | null
   rootDir: string
   params: DownloadParams
   items: InternalItem[]
@@ -232,12 +235,13 @@ export class DownloadManager {
     if (this.task && !TERMINAL_STATUSES.has(this.task.status)) {
       throw new AppError('FILE_CONFLICT', '已有下载任务正在进行，请等待完成或先取消。')
     }
-    if (!input.movie && !input.person) throw new AppError('INVALID_INPUT')
+    if (!input.movie && !input.person && !input.album) throw new AppError('INVALID_INPUT')
     const params: DownloadParams = { ...this.defaults, ...input.params }
     const task: Task = {
       id: randomUUID(),
       movie: input.movie ? { ...input.movie } : null,
       person: input.person ? { ...input.person } : null,
+      album: input.album ? { ...input.album } : null,
       rootDir: input.rootDir,
       params,
       items: input.images.map((image) => ({
@@ -264,8 +268,8 @@ export class DownloadManager {
     this.task = task
     this.emit(task)
     try {
-      if (input.person) {
-        const directory = await ensurePersonDownloadDirectory(input.rootDir, input.person.name)
+      if (input.person || input.album) {
+        const directory = await ensurePersonDownloadDirectory(input.rootDir, (input.person ?? input.album)!.name)
         task.directories = directory
         task.rootDir = directory.rootDir
         await cleanupStaleParts([directory.targetDir])
@@ -324,8 +328,8 @@ export class DownloadManager {
     const allFailedBecausePrepare = task.error?.stage === 'prepare'
     if (task.error?.code === 'DIRECTORY_CREATE_FAILED') {
       try {
-        task.directories = task.person
-          ? await ensurePersonDownloadDirectory(task.rootDir, task.person.name)
+        task.directories = task.person || task.album
+          ? await ensurePersonDownloadDirectory(task.rootDir, (task.person ?? task.album)!.name)
           : await ensureDownloadDirectories(task.rootDir, task.movie!.name)
       } catch (error) {
         const appError = error instanceof AppError ? error : new AppError('DIRECTORY_CREATE_FAILED', undefined, { cause: error })
@@ -494,7 +498,7 @@ export class DownloadManager {
             return
           }
 
-          const categoryDir = task.person
+          const categoryDir = task.person || task.album
             ? (task.directories as PersonDownloadDirectory).targetDir
             : (task.directories as DownloadDirectories).categories[item.image.category]
           const tempPath = makePartPath(categoryDir)
@@ -746,6 +750,7 @@ export class DownloadManager {
         status: 'idle',
         movie: null,
         person: null,
+        album: null,
         rootDir: null,
         items: [],
         counts: this.counts(null),
@@ -761,6 +766,7 @@ export class DownloadManager {
       status: task.status,
       movie: task.movie,
       person: task.person,
+      album: task.album,
       rootDir: task.rootDir,
       items: task.items.map((item) => ({
         id: item.id,

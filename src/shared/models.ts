@@ -70,6 +70,23 @@ export const SearchCandidateSchema = z
   .strict()
 export type SearchCandidate = z.infer<typeof SearchCandidateSchema>
 
+export const AlbumSchema = z
+  .object({
+    id: z.string().regex(/^\d+$/),
+    name: z.string().min(1).max(256),
+    description: z.string().max(2000).nullable(),
+    photoCount: z.number().int().nonnegative().nullable(),
+    detailUrl: z.string().min(1),
+    coverUrl: z.string().min(1).nullable().default(null)
+  })
+  .strict()
+export type Album = z.infer<typeof AlbumSchema>
+
+export const ParseAlbumResultSchema = z
+  .object({ album: AlbumSchema, images: z.array(MovieImageSchema).max(20000) })
+  .strict()
+export type ParseAlbumResult = z.infer<typeof ParseAlbumResultSchema>
+
 export const ItemStatusSchema = z.enum([
   'waiting',
   'downloading',
@@ -155,6 +172,7 @@ export const DownloadSnapshotSchema = z
     status: TaskStatusSchema,
     movie: MovieSchema.nullable(),
     person: PersonSchema.nullable(),
+    album: AlbumSchema.nullable(),
     rootDir: z.string().nullable(),
     items: z.array(DownloadItemSchema),
     counts: DownloadCountsSchema,

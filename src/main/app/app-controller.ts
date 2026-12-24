@@ -1,7 +1,9 @@
 import { isAbsolute, relative, resolve } from 'node:path'
 import { dialog, shell, type BrowserWindow } from 'electron'
 import { AppError } from '../../shared/errors'
-import type { AuthStatus, DownloadSnapshot, ParseMovieResult, ParsePersonResult, SearchCandidate, SettingsPatch, StartDownloadRequest } from '../../shared/models'
+import type { AuthStatus, DownloadSnapshot, ParseAlbumResult, ParseMovieResult, ParsePersonResult, SearchCandidate, SettingsPatch, StartDownloadRequest } from '../../shared/models'
+import type { AlbumService } from '../album/album-service'
+import { normalizeAlbumInput } from '../album/album-input'
 import type { AuthManager } from '../auth/auth-manager'
 import type { DoubanService } from '../douban/douban-service'
 import type { PersonService } from '../person/person-service'
@@ -18,6 +20,7 @@ export interface AppControllerDependencies {
   douban: DoubanService
   people: PersonService
   search: SearchService
+  albums: AlbumService
   downloads: DownloadManager
   preview: PreviewService
   settings: SettingsStore
@@ -26,11 +29,17 @@ export interface AppControllerDependencies {
 }
 
 export class AppController {
-  private current: { kind: 'movie'; result: ParseMovieResult } | { kind: 'person'; result: ParsePersonResult } | null = null
+  private current: { kind: 'movie'; result: ParseMovieResult } | { kind: 'person'; result: ParsePersonResult } | { kind: 'album'; result: ParseAlbumResult } | null = null
 
   constructor(private readonly deps: AppControllerDependencies) {}
 
-  async parseImages(input: string): Promise<ParseMovieResult | ParsePersonResult> {
+  async parseImages(input: string): Promise<ParseMovieResult | ParsePersonResult | ParseAlbumResult> {
+    if (normalizeAlbumInput(input)) {
+      const result = await this.deps.albums.parseAlbum(input)
+      this.current = { kind: 'album', result }
+      this.deps.preview.register(result)
+      return result
+    }
     if (!/^\d+$/.test(input.trim())) {
       try {
         normalizePersonInput(input)
@@ -66,7 +75,7 @@ export class AppController {
       ? { concurrency: request.concurrency, minIntervalMs: 0, responseHeaderTimeoutMs: 4000, bodyIdleTimeoutMs: 4000, itemTimeoutMs: 12000, maxRetries: 2, retryBaseDelayMs: 20, retryMaxDelayMs: 100 }
       : { concurrency: request.concurrency }
     return this.deps.downloads.start({
-      ...(this.current.kind === 'movie' ? { movie: this.current.result.movie } : { person: this.current.result.person }),
+      ...(this.current.kind === 'movie' ? { movie: this.current.result.movie } : this.current.kind === 'person' ? { person: this.current.result.person } : { album: this.current.result.album }),
       images,
       rootDir: request.rootDir,
       params
@@ -91,8 +100,8 @@ export class AppController {
 
   async openSaveDirectory(): Promise<boolean> {
     const snapshot = this.deps.downloads.getSnapshot()
-    if ((!snapshot.movie && !snapshot.person) || !snapshot.rootDir) return false
-    const movieComponent = sanitizeFileName((snapshot.person ?? snapshot.movie)!.name).fileName
+    if ((!snapshot.movie && !snapshot.person && !snapshot.album) || !snapshot.rootDir) return false
+    const movieComponent = sanitizeFileName((snapshot.person ?? snapshot.album ?? snapshot.movie)!.name).fileName
     const root = resolve(snapshot.rootDir)
     const directory = resolve(root, movieComponent)
     const rel = relative(root, directory)
