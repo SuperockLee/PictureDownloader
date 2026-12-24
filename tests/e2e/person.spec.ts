@@ -13,10 +13,11 @@ const PAGE1 = await readFile(join(ROOT, 'tests/fixtures/person-photos-page1.json
 const PAGE2 = await readFile(join(ROOT, 'tests/fixtures/person-photos-page2.json'), 'utf8')
 const PERSONAGE_DETAIL = await readFile(join(ROOT, 'tests/fixtures/personage-detail.json'), 'utf8')
 
-interface Harness { app: ElectronApplication; page: Page; saveRoot: string; close(): Promise<void> }
+interface Harness { app: ElectronApplication; page: Page; saveRoot: string; originalOrder: string[]; close(): Promise<void> }
 
 async function startHarness(): Promise<Harness> {
   let baseUrl = ''
+  const originalOrder: string[] = []
   const server = createServer((request, response: ServerResponse) => {
     const url = new URL(request.url ?? '/', baseUrl)
     if (url.pathname === '/rexxar/api/v2/celebrity/1054521') {
@@ -35,6 +36,7 @@ async function startHarness(): Promise<Harness> {
       if (request.headers.referer !== 'http://movie.douban.com/' && request.headers.referer !== 'https://movie.douban.com/') {
         response.writeHead(418); response.end('referer required'); return
       }
+      if (url.pathname.includes('/raw/')) originalOrder.push(url.pathname.match(/p(\d+)\.jpg$/)?.[1] ?? url.pathname)
       response.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': String(JPEG.length) }); response.end(JPEG); return
     }
     response.writeHead(404); response.end('not found')
@@ -67,7 +69,7 @@ async function startHarness(): Promise<Harness> {
       ;(globalThis as unknown as { __doubanTpOpenedPath: string }).__doubanTpOpenedPath = target; return ''
     }
   })
-  return { app, page, saveRoot, async close() {
+  return { app, page, saveRoot, originalOrder, async close() {
     await app.close().catch(() => undefined)
     await new Promise<void>((resolve) => server.close(() => resolve()))
     await rm(baseDir, { recursive: true, force: true })
@@ -130,5 +132,20 @@ test('人物模式支持新版 www.douban.com/personage 链接并按人物名直
     await harness.page.getByTestId('start-download-button').click()
     await expect(harness.page.getByTestId('task-completed')).toBeVisible()
     expect(await readdir(join(harness.saveRoot, '奥黛丽·塔图'))).toEqual(['p2158216623.jpg'])
+  } finally { await harness.close() }
+})
+
+test('人物全部图片按豆瓣发布时间从新到旧依次下载', async () => {
+  const harness = await startHarness()
+  try {
+    await parsePerson(harness.page, 'https://movie.douban.com/celebrity/1054521/')
+    await expect(harness.page.locator('[data-testid^="image-card-"]')).toHaveCount(3)
+    const ids = await harness.page.locator('[data-testid^="image-card-"]').evaluateAll((cards) => cards.map((card) => card.getAttribute('data-testid')))
+    expect(ids).toEqual(['image-card-douban-2158216625', 'image-card-douban-2158216624', 'image-card-douban-2158216623'])
+    await harness.page.getByTestId('select-all-images').check()
+    await harness.page.getByTestId('choose-directory-button').click()
+    await harness.page.getByTestId('start-download-button').click()
+    await expect(harness.page.getByTestId('task-completed')).toBeVisible()
+    expect(harness.originalOrder).toEqual(['2158216625', '2158216624', '2158216623'])
   } finally { await harness.close() }
 })

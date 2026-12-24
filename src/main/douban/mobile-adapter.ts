@@ -29,6 +29,7 @@ const MobilePhotoSchema = z
   .object({
     id: z.union([z.string().min(1), z.number().int().positive()]),
     url: z.string().min(1).nullable().optional(),
+    create_time: z.string().nullable().optional(),
     image: MobileImageSchema
   })
   .passthrough()
@@ -57,11 +58,13 @@ export interface MobileCollection {
   total: number
   start: number
   returned: number
+  timestamps?: Record<string, string | null>
 }
 
 export interface MobileParseOptions {
   /** Controlled E2E builds remap CDN origins to a local mock server while preserving paths. */
   assetOrigin?: string | null
+  withTimestamps?: boolean
 }
 
 function rewriteAssetUrl(url: string | null, options: MobileParseOptions): string | null {
@@ -147,10 +150,12 @@ export function parseMobilePhotoPage(payload: unknown, category: ImageCategory, 
   if (!parsed.success) throw new AppError('PARSE_FAILED', undefined, { cause: parsed.error })
   const { photos, total, start, count } = parsed.data
   const images: MovieImage[] = []
+  const timestamps: Record<string, string | null> = {}
   for (const photo of photos) {
     const thumbnailUrl = reliableThumbnailUrl((photo.image.small?.url || photo.image.normal?.url || photo.image.large?.url || '').trim())
     if (!thumbnailUrl) continue
     const id = `douban-${String(photo.id)}`
+    if (options.withTimestamps) timestamps[id] = photo.create_time?.trim() || null
     const originalUrl = rewriteAssetUrl(publicOriginalFromStableAsset(photo.image), options)
     const dimensions = photo.image.raw && typeof photo.image.raw === 'object'
       ? photo.image.raw
@@ -168,5 +173,5 @@ export function parseMobilePhotoPage(payload: unknown, category: ImageCategory, 
       })
     )
   }
-  return { images, total, start, returned: count || photos.length }
+  return { images, total, start, returned: count || photos.length, ...(options.withTimestamps ? { timestamps } : {}) }
 }

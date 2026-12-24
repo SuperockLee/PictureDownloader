@@ -49,9 +49,10 @@ describe('PersonService', () => {
     const result = await new PersonService(network, config, async (ms) => { delays.push(ms) }).parsePerson('https://movie.douban.com/celebrity/1054521/')
     expect(result.person).toMatchObject({ id: '1054521', name: '蒂姆·罗宾斯', englishName: 'Tim Robbins' })
     expect(result.images).toHaveLength(3)
-    expect(result.images.map((image) => image.id)).toEqual(['douban-2158216623', 'douban-2158216624', 'douban-2158216625'])
+    // Douban's default order is popularity-based; person downloads use create_time newest first.
+    expect(result.images.map((image) => image.id)).toEqual(['douban-2158216625', 'douban-2158216624', 'douban-2158216623'])
     expect(result.images.every((image) => image.category === 'still')).toBe(true)
-    expect(result.images[0]).toMatchObject({
+    expect(result.images.find((image) => image.id === 'douban-2158216623')).toMatchObject({
       thumbnailUrl: 'https://img1.doubanio.com/view/photo/s/public/p2158216623.jpg',
       originalUrl: 'https://img1.doubanio.com/view/photo/raw/public/p2158216623.jpg',
       width: 594,

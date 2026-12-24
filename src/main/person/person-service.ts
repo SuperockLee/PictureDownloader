@@ -61,24 +61,37 @@ export class PersonService {
       const detail = await request(`${root}/${normalized.id}`, 'MOVIE_NOT_FOUND')
       person = parsePersonDetail(detail, normalized.id, normalized.canonicalUrl)
     }
-    const images: MovieImage[] = []
+    const images: Array<{ image: MovieImage; createTime: string | null; discoveredOrder: number }> = []
     const seen = new Set<string>()
     let start = 0
     let total = Number.POSITIVE_INFINITY
     for (let page = 0; page < MAX_PAGES && start < total; page += 1) {
       const payload = await request(`${root}/${galleryId}/photos?start=${start}&count=${PAGE_SIZE}`)
-      const collection = parseMobilePhotoPage(payload, 'still', { assetOrigin: this.config.mobileAssetOrigin })
+      const collection = parseMobilePhotoPage(payload, 'still', { assetOrigin: this.config.mobileAssetOrigin, withTimestamps: true })
       for (const image of collection.images) {
         if (seen.has(image.id)) continue
         seen.add(image.id)
-        images.push(image)
+        images.push({ image, createTime: collection.timestamps?.[image.id] ?? null, discoveredOrder: images.length })
       }
       if (images.length > MAX_IMAGES) throw new AppError('PARSE_FAILED', '豆瓣返回的图片数量超出安全上限。')
       total = collection.total
       if (!collection.returned) break
       start += collection.returned
     }
-    return this.secureResult(person, images)
+    const timestamp = (value: string | null): number | null => {
+      if (!value) return null
+      const parsed = Date.parse(value.replace(' ', 'T'))
+      return Number.isFinite(parsed) ? parsed : null
+    }
+    images.sort((left, right) => {
+      const leftTime = timestamp(left.createTime)
+      const rightTime = timestamp(right.createTime)
+      if (leftTime !== null && rightTime !== null && leftTime !== rightTime) return rightTime - leftTime
+      if (leftTime !== null && rightTime === null) return -1
+      if (leftTime === null && rightTime !== null) return 1
+      return left.discoveredOrder - right.discoveredOrder
+    })
+    return this.secureResult(person, images.map((entry) => entry.image))
   }
 
   private async fetchJson(url: string, refererPath: string, notFoundCode?: 'MOVIE_NOT_FOUND'): Promise<unknown> {

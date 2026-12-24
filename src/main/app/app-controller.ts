@@ -64,16 +64,18 @@ export class AppController {
   }
 
   async startDownload(request: StartDownloadRequest): Promise<DownloadSnapshot> {
-    if (!this.current) throw new AppError('INVALID_INPUT', '请先解析一部电影或人物。')
+    if (!this.current) throw new AppError('INVALID_INPUT', '请先解析一部电影、人物或相册。')
     const requestedIds = [...new Set(request.imageIds)]
     const selectedSet = new Set(requestedIds)
     const images = this.current.result.images.filter((image) => selectedSet.has(image.id))
     if (!images.length || images.length !== requestedIds.length) {
       throw new AppError('INVALID_INPUT', '所选图片已失效，请重新解析后选择。')
     }
+    const downloadingAllPersonImages = this.current.kind === 'person' && images.length === this.current.result.images.length
+    const concurrency = downloadingAllPersonImages ? 1 : request.concurrency
     const params = this.deps.config.fastDownloads
-      ? { concurrency: request.concurrency, minIntervalMs: 0, responseHeaderTimeoutMs: 4000, bodyIdleTimeoutMs: 4000, itemTimeoutMs: 12000, maxRetries: 2, retryBaseDelayMs: 20, retryMaxDelayMs: 100 }
-      : { concurrency: request.concurrency }
+      ? { concurrency, minIntervalMs: 0, responseHeaderTimeoutMs: 4000, bodyIdleTimeoutMs: 4000, itemTimeoutMs: 12000, maxRetries: 2, retryBaseDelayMs: 20, retryMaxDelayMs: 100 }
+      : { concurrency }
     return this.deps.downloads.start({
       ...(this.current.kind === 'movie' ? { movie: this.current.result.movie } : this.current.kind === 'person' ? { person: this.current.result.person } : { album: this.current.result.album }),
       images,
