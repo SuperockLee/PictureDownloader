@@ -263,11 +263,6 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
       response.end('image not found')
       return
     }
-    if (match[1] === 'raw') {
-      response.writeHead(302, { location: `/view/photo/l/${match[2]}/${match[3]}`, 'content-length': '0' })
-      response.end()
-      return
-    }
     response.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': String(JPEG.length) })
     response.end(JPEG)
     return

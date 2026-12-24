@@ -71,6 +71,19 @@ function rewriteAssetUrl(url: string | null, options: MobileParseOptions): strin
   return `${origin}${parsed.pathname}${parsed.search}`
 }
 
+function reliableThumbnailUrl(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl)
+    if (/^img\d+\.doubanio\.com$/i.test(url.hostname) && /^\/view\/photo\/(?:s|small|m|normal)\//.test(url.pathname)) {
+      url.hostname = 'img1.doubanio.com'
+      return url.toString()
+    }
+  } catch {
+    // The model schema will reject an invalid URL shape later.
+  }
+  return rawUrl
+}
+
 function parseYear(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined) return null
   const match = /(?:18|19|20|21)\d{2}/.exec(String(value))
@@ -94,10 +107,24 @@ export function parseMobileMovie(payload: unknown, expectedId: string, canonical
   })
 }
 
-/** The stable small-image URL is on an unsigned image host and carries the real photo filename. */
-function rawOriginalFromStableAsset(image: z.infer<typeof MobileImageSchema>): string | null {
+/**
+ * Anonymous mobile responses return raw=null. The original img2/img3/img9 shards can reject
+ * Electron requests or malform img2 raw redirects (/l/public/public/...). The same CDN accepts
+ * the canonical raw object on img1 for every sampled movie photo, so derive that stable origin.
+ */
+function publicOriginalFromStableAsset(image: z.infer<typeof MobileImageSchema>): string | null {
   const raw = typeof image.raw === 'string' ? image.raw : image.raw?.url
-  if (raw) return raw
+  if (raw) {
+    try {
+      const url = new URL(raw)
+      if (/^img\d+\.doubanio\.com$/i.test(url.hostname) && /^\/view\/photo\/raw\/(?:public|movie_poster|celebrity)\/[^/]+$/.test(url.pathname)) {
+        return `https://img1.doubanio.com${url.pathname}`
+      }
+    } catch {
+      // Preserve an opaque provider URL; secureResult validates it later.
+    }
+    return raw
+  }
   for (const asset of [image.small, image.normal, image.large]) {
     if (!asset) continue
     try {
@@ -107,7 +134,7 @@ function rawOriginalFromStableAsset(image: z.infer<typeof MobileImageSchema>): s
       if (/(^|\.)qnmob\d*-sign\./i.test(url.hostname) || /^qnmob\d*-sign\./i.test(url.hostname)) continue
       const match = /^\/view\/photo\/(?:s|small|m|normal|l|large|raw)\/(public|movie_poster|celebrity)\/([^/]+)$/.exec(url.pathname)
       if (!match) continue
-      return `${url.origin}/view/photo/raw/${match[1]}/${match[2]}`
+      return `https://img1.doubanio.com/view/photo/raw/${match[1]}/${match[2]}`
     } catch {
       // Try the next candidate.
     }
@@ -121,10 +148,10 @@ export function parseMobilePhotoPage(payload: unknown, category: ImageCategory, 
   const { photos, total, start, count } = parsed.data
   const images: MovieImage[] = []
   for (const photo of photos) {
-    const thumbnailUrl = (photo.image.small?.url || photo.image.normal?.url || photo.image.large?.url || '').trim()
+    const thumbnailUrl = reliableThumbnailUrl((photo.image.small?.url || photo.image.normal?.url || photo.image.large?.url || '').trim())
     if (!thumbnailUrl) continue
     const id = `douban-${String(photo.id)}`
-    const originalUrl = rewriteAssetUrl(rawOriginalFromStableAsset(photo.image), options)
+    const originalUrl = rewriteAssetUrl(publicOriginalFromStableAsset(photo.image), options)
     const dimensions = photo.image.raw && typeof photo.image.raw === 'object'
       ? photo.image.raw
       : (photo.image.large ?? photo.image.small ?? photo.image.normal ?? null)

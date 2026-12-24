@@ -179,8 +179,8 @@ export function deriveOriginalFromThumbnail(thumbnailUrl: string): string | null
     if (!match) return null
     const size = match[1]
     if (!/^(?:s|m|l|raw|small|median|large|s_ratio|s_ratio_poster|m_ratio_poster|albumicon|photoicon)$/.test(size)) return null
-    url.pathname = `/view/photo/raw/${match[2]}/${match[3]}`
-    return url.toString()
+    // Use the canonical CDN shard that serves raw originals reliably to Electron.
+    return `https://img1.doubanio.com/view/photo/raw/${match[2]}/${match[3]}`
   } catch {
     return null
   }

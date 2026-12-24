@@ -68,7 +68,7 @@ describe('photo list adapter', () => {
   })
 
   it('only rewrites known Douban thumbnail sizes', () => {
-    expect(deriveOriginalFromThumbnail('https://img1.doubanio.com/view/photo/s_ratio_poster/public/p1.jpg')).toBe('https://img1.doubanio.com/view/photo/raw/public/p1.jpg')
+    expect(deriveOriginalFromThumbnail('https://img9.doubanio.com/view/photo/s_ratio_poster/public/p1.jpg')).toBe('https://img1.doubanio.com/view/photo/raw/public/p1.jpg')
     expect(deriveOriginalFromThumbnail('https://example.com/unknown/p1.jpg')).toBeNull()
   })
 
