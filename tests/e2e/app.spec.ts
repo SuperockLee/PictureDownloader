@@ -523,3 +523,21 @@ test('9. 大图片集合首批只渲染 24 张，通过加载更多逐批显示�
     await harness.close()
   }
 })
+
+test('10. 电影模式只保留一个总复选框，勾选一次即可选中剧照、海报和壁纸全部图片', async () => {
+  const harness = await startHarness()
+  try {
+    await parseMovie(harness.page)
+    const selectAll = harness.page.getByTestId('select-all-images')
+    await selectAll.check()
+    await expect(harness.page.getByTestId('selected-count')).toHaveText('6')
+    await harness.page.getByTestId('tab-poster').click()
+    await expect(selectAll).toBeChecked()
+    await expect(harness.page.getByTestId('selected-count')).toHaveText('6')
+    await selectAll.uncheck()
+    await expect(harness.page.getByTestId('selected-count')).toHaveText('0')
+    await expect(harness.page.getByTestId('tab-wallpaper')).toContainText('0')
+  } finally {
+    await harness.close()
+  }
+})

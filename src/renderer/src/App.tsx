@@ -219,9 +219,10 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
     return grouped
   }, [parsed])
   const visibleImages = personInfo ? parsed!.images : parsed ? imagesByCategory[activeCategory] : []
+  const allGalleryImages = parsed?.images ?? []
   const displayedImages = visibleImages.slice(0, renderedCount)
-  const selectedInCategory = visibleImages.filter((image) => selected.has(image.id)).length
-  const allInCategorySelected = visibleImages.length > 0 && selectedInCategory === visibleImages.length
+  const selectedInGallery = allGalleryImages.filter((image) => selected.has(image.id)).length
+  const allImagesSelected = allGalleryImages.length > 0 && selectedInGallery === allGalleryImages.length
 
   const handleParse = async (): Promise<void> => {
     if (!input.trim()) {
@@ -259,10 +260,10 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
     setRenderedCount(IMAGE_PAGE_SIZE)
   }
 
-  const toggleCategory = (checked: boolean): void => {
+  const toggleAllImages = (checked: boolean): void => {
     setSelected((current) => {
       const next = new Set(current)
-      for (const image of visibleImages) {
+      for (const image of allGalleryImages) {
         if (checked) next.add(image.id)
         else next.delete(image.id)
       }
@@ -468,8 +469,8 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
                   </div>
                 )}
                 <label className="select-all">
-                  <Checkbox checked={allInCategorySelected} indeterminate={selectedInCategory > 0 && !allInCategorySelected} disabled={visibleImages.length === 0 || taskActive} onChange={(event) => toggleCategory(event.target.checked)}>
-                    {personInfo ? (allInCategorySelected ? '取消全选' : '全选全部图片') : (allInCategorySelected ? '取消本类' : '全选本类')}
+                  <Checkbox data-testid="select-all-images" checked={allImagesSelected} indeterminate={selectedInGallery > 0 && !allImagesSelected} disabled={allGalleryImages.length === 0 || taskActive} onChange={(event) => toggleAllImages(event.target.checked)}>
+                    {personInfo ? (allImagesSelected ? '取消全选' : '全选全部图片') : (allImagesSelected ? '取消全选三类' : '全选三类图片')}
                   </Checkbox>
                 </label>
               </div>
