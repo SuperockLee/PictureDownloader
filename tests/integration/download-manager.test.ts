@@ -8,10 +8,12 @@ import type { DownloadSnapshot, Movie, MovieImage } from '../../src/shared/model
 
 let directory: string
 let jpeg: Buffer
+let bmp: Buffer
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'douban-tp-download-'))
   jpeg = await readFile(join(process.cwd(), 'tests/fixtures/images/valid.jpg'))
+  bmp = await readFile(join(process.cwd(), 'tests/fixtures/images/valid.bmp'))
 })
 
 afterEach(async () => {
@@ -276,6 +278,19 @@ describe('DownloadManager end-to-end state machine', () => {
     const done = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
     expect(done.items[0]).toMatchObject({ errorCode: 'ORIGINAL_UNAVAILABLE', attempt: 0 })
     expect(network.calls).toEqual([])
+  })
+
+  it('accepts a legacy BMP original even when the raw URL ends in .jpg and preserves that filename', async () => {
+    const network = new StubNetwork(() => new Response(new Uint8Array(bmp), {
+      status: 200,
+      headers: { 'content-type': 'image/bmp', 'content-length': String(bmp.length) }
+    }))
+    const { manager } = createManager(network)
+    await manager.start({ movie, images: [image('12', 'legacy-photo')], rootDir: directory })
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
+    expect(done.items[0]).toMatchObject({ status: 'success', savedFileName: 'legacy-photo.jpg', size: bmp.length, errorCode: null })
+    const saved = await readFile(join(directory, '银幕测试片', '剧照', 'legacy-photo.jpg'))
+    expect(saved.equals(bmp)).toBe(true)
   })
 })
 

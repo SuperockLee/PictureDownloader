@@ -16,7 +16,8 @@ describe('validateImageFile', () => {
   it.each([
     ['valid.jpg', 'image/jpeg', 'jpg', 320, 200],
     ['valid.png', 'image/png', 'png', 160, 120],
-    ['valid.webp', 'image/webp', 'webp', 240, 160]
+    ['valid.webp', 'image/webp', 'webp', 240, 160],
+    ['valid.bmp', 'image/bmp', 'bmp', 16, 8]
   ])('fully decodes %s', async (name, mime, extension, width, height) => {
     expect(await validateImageFile(join(process.cwd(), 'tests/fixtures/images', name))).toMatchObject({ mime, extension, width, height })
   })
@@ -36,5 +37,18 @@ describe('validateImageFile', () => {
     await writeFile(empty, new Uint8Array())
     await expect(validateImageFile(truncated)).rejects.toMatchObject({ code: 'IMAGE_INVALID' })
     await expect(validateImageFile(empty)).rejects.toMatchObject({ code: 'IMAGE_INVALID' })
+  })
+
+  it('rejects a truncated BMP and a BMP with an unsupported compression method', async () => {
+    const bytes = await readFile(join(process.cwd(), 'tests/fixtures/images/valid.bmp'))
+    const truncated = join(directory, 'truncated.bmp')
+    await writeFile(truncated, bytes.subarray(0, 100))
+    await expect(validateImageFile(truncated)).rejects.toMatchObject({ code: 'IMAGE_INVALID' })
+
+    const badCompression = Buffer.from(bytes)
+    badCompression.writeUInt32LE(99, 30)
+    const malformed = join(directory, 'malformed.bmp')
+    await writeFile(malformed, badCompression)
+    await expect(validateImageFile(malformed)).rejects.toMatchObject({ code: 'IMAGE_INVALID' })
   })
 })

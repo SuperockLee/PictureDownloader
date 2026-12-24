@@ -36,7 +36,7 @@ npm run dist
 - 严格规范化电影 ID 与 `movie.douban.com/subject/<id>/` 地址，拒绝其他主机与路径。
 - 解析电影信息、JSON-LD/内嵌数据以及真实豆瓣照片列表；空分类返回 0 张。桌面详情页被 `sec.douban.com` 安全页拦截时，自动改用豆瓣官方移动站的影片、剧照、海报和壁纸公开接口，不执行或破解安全验证；图片统一使用同一豆瓣 CDN 的稳定 `img1` 原始对象地址，避开其他分片的错误重定向与临时拒绝。
 - 通过受限 `app-media://` 协议预览缩略图与大图，使用有容量上限的磁盘缓存，并携带豆瓣图片 CDN 所需的正常 Referer 请求头。
-- 流式写入应用专用 `.douban-tp-*.part` 临时文件并同步计算 SHA-256，使用 `file-type` 与 Sharp 完整解码校验。
+- 流式写入应用专用 `.douban-tp-*.part` 临时文件并同步计算 SHA-256；JPEG、PNG、WebP、GIF 使用 `file-type` 与 Sharp 解码校验，豆瓣旧剧照实际返回的 BMP 使用独立结构校验器验证完整文件大小、DIB 头、调色板和像素数据。
 - 按 `Content-Disposition → 原图 URL → 图片 ID + 实际格式` 生成文件名；保留合法 Unicode，处理非法字符、保留设备名、长名称和浏览器式 ` (1)` 后缀。
 - 每目录异步互斥，提交时先比较大小和哈希；相同图片跳过，不同图片选择新名称，使用硬链接或排他复制保证不覆盖。
 - 显式任务状态机，支持并发 1–4、500 ms 请求间隔、响应头超时、响应体空闲超时、总超时、有限重试和 `Retry-After`。
@@ -71,7 +71,7 @@ npm run build
 npm run test:e2e
 ```
 
-自动化测试不访问真实豆瓣：页面、响应和 JPEG/PNG/WebP 图片样本位于 `tests/fixtures/`，端到端测试使用本地模拟 HTTP 服务。
+自动化测试不访问真实豆瓣：页面、响应和 JPEG/PNG/WebP/BMP 图片样本位于 `tests/fixtures/`，端到端测试使用本地模拟 HTTP 服务。
 
 `npm run test:e2e` 需要在可创建桌面窗口的 Windows/macOS/Linux 会话中运行。当前仓库的 Windows 命令沙箱不能初始化 Electron 图形进程，因此在本环境执行时应从普通桌面终端启动；测试配置仅在未打包且显式设置 `DOUBAN_TP_E2E=1` 时生效，正式安装包不会接受重定向地址。
 
