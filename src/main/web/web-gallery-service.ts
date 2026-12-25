@@ -114,6 +114,39 @@ export class WebGalleryService {
 
   parseHtml(html: string, pageUrl: string): ParseWebResult {
     const $ = cheerio.load(html)
+    const page = new URL(pageUrl)
+    if (page.hostname === 'cnu.cc' || page.hostname.endsWith('.cnu.cc')) {
+      const embedded = $('#imgs_json').first().text().trim()
+      if (embedded) {
+        try {
+          const parsed = JSON.parse(embedded) as unknown
+          if (Array.isArray(parsed)) {
+            const images: MovieImage[] = []
+            const seen = new Set<string>()
+            for (const item of parsed) {
+              if (!item || typeof item !== 'object') continue
+              const record = item as { img?: unknown; width?: unknown; height?: unknown }
+              if (typeof record.img !== 'string' || !record.img.trim()) continue
+              const width = typeof record.width === 'number' && record.width > 0 ? Math.round(record.width) : null
+              const height = typeof record.height === 'number' && record.height > 0 ? Math.round(record.height) : null
+              if ((width !== null && width < MIN_DIMENSION) || (height !== null && height < MIN_DIMENSION)) continue
+              const path = record.img.trim().replace(/^\/+/, '')
+              if (path.includes('..')) continue
+              const originalUrl = `http://imgoss.cnu.cc/${path}?x-oss-process=style/content`
+              if (seen.has(originalUrl)) continue
+              seen.add(originalUrl)
+              images.push(this.image(`CNU image ${images.length + 1}`, originalUrl, originalUrl, pageUrl, width, height))
+            }
+            if (images.length) {
+              const title = $('.work-title').first().text().replace(/\s+/g, ' ').trim() || $('title').first().text().replace(/\s+/g, ' ').trim() || page.hostname
+              return ParseWebResultSchema.parse({ web: { title, pageUrl, host: page.host }, images })
+            }
+          }
+        } catch {
+          // Fall through to ordinary HTML image extraction when embedded data is malformed.
+        }
+      }
+    }
     const rawTitle = $('meta[property="og:title"]').attr('content') || $('title').first().text() || $('h1').first().text() || new URL(pageUrl).hostname
     const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, 256) || new URL(pageUrl).hostname
     const images: MovieImage[] = []

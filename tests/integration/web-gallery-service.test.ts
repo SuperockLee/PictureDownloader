@@ -55,4 +55,24 @@ describe('WebGalleryService', () => {
     await expect(service.parseWeb('file:///C:/secret.txt')).rejects.toMatchObject({ code: 'INVALID_INPUT' })
     expect(genericImageHeaders('https://example.com/gallery')).toMatchObject({ referer: 'https://example.com/gallery', accept: expect.stringContaining('image/') })
   })
+
+  it('extracts CNU embedded work images instead of 324px cover and recommendation thumbnails', () => {
+    const service = new WebGalleryService({ async fetch() { return new Response('') } }, config)
+    const html = `<html><head><title>站点标题</title></head><body>
+      <h2 class="work-title"> 阳光吻过腹部 </h2>
+      <img src="http://imgoss.cnu.cc/cover.jpg?x-oss-process=style/flow324">
+      <div id="imgs_json" style="display:none">[
+        {"img":"2612/22/a.jpg","width":3000,"height":2000},
+        {"img":"2612/22/b.jpg","width":1333,"height":2000},
+        {"img":"2612/22/short.jpg","width":800,"height":500}
+      ]</div>
+    </body></html>`
+    const result = service.parseHtml(html, 'http://www.cnu.cc/works/685832')
+    expect(result.web.title).toBe('阳光吻过腹部')
+    expect(result.images.map((image) => image.originalUrl)).toEqual([
+      'http://imgoss.cnu.cc/2612/22/a.jpg?x-oss-process=style/content',
+      'http://imgoss.cnu.cc/2612/22/b.jpg?x-oss-process=style/content'
+    ])
+    expect(result.images.map((image) => [image.width, image.height])).toEqual([[3000, 2000], [1333, 2000]])
+  })
 })
