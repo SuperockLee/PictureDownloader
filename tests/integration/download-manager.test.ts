@@ -341,5 +341,26 @@ describe('DownloadManager end-to-end state machine', () => {
     expect(done.items[1]).toMatchObject({ status: 'success', savedFileName: 'large.jpg' })
     expect(await readdir(join(directory, '网页图集'))).toEqual(['large.jpg'])
   })
+
+  it('retries a transient CNU 403 for generic web tasks without putting Douban into cooldown', async () => {
+    let calls = 0
+    const network = new StubNetwork(() => {
+      calls += 1
+      return calls === 1 ? new Response('rate limited', { status: 403 }) : jpegResponse()
+    })
+    const { manager } = createManager(network)
+    const web = { title: '秋日胶片人像', pageUrl: 'http://www.cnu.cc/works/685038', host: 'www.cnu.cc' }
+    const cnuImage: MovieImage = {
+      id: 'cnu-1', category: 'still',
+      thumbnailUrl: 'http://imgoss.cnu.cc/path/photo.jpg?x-oss-process=style/content',
+      originalUrl: 'http://imgoss.cnu.cc/path/photo.jpg?x-oss-process=style/content',
+      sourceUrl: web.pageUrl, width: 1200, height: 800, fileNameHint: null
+    }
+    await manager.start({ web, images: [cnuImage], rootDir: directory, params: { concurrency: 1 } })
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
+    expect(done.items[0]).toMatchObject({ status: 'success', attempt: 2, savedFileName: 'photo.jpg' })
+    expect(calls).toBe(2)
+    expect(await readdir(join(directory, '秋日胶片人像'))).toEqual(['photo.jpg'])
+  })
 })
 

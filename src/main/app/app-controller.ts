@@ -84,7 +84,9 @@ export class AppController {
     }
     const downloadingAllPersonImages = this.current.kind === 'person' && images.length === this.current.result.images.length
     const webPadding = this.current.kind === 'web' ? { minImageWidth: 600, minImageHeight: 600, imageHeaders: genericImageHeaders(this.current.result.web.pageUrl) } : {}
-    const concurrency = downloadingAllPersonImages ? 1 : request.concurrency
+    // Generic pages often use small CDNs/object stores with strict hotlink protection.
+    // Keeping these tasks sequential makes downloads reliable without changing movie mode.
+    const concurrency = downloadingAllPersonImages || this.current.kind === 'web' ? 1 : request.concurrency
     const params = this.deps.config.fastDownloads
       ? { concurrency, minIntervalMs: 0, responseHeaderTimeoutMs: 4000, bodyIdleTimeoutMs: 4000, itemTimeoutMs: 12000, maxRetries: 2, retryBaseDelayMs: 20, retryMaxDelayMs: 100, ...webPadding }
       : { concurrency, ...webPadding }

@@ -474,7 +474,9 @@ export class DownloadManager {
             return
           }
           const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'))
-          this.requestGate?.noteThrottle(response.status, retryAfterMs)
+          const originalHost = (() => { try { return new URL(item.image.originalUrl!).hostname.toLowerCase() } catch { return '' } })()
+          const isDoubanImage = originalHost === 'douban.com' || originalHost.endsWith('.douban.com') || originalHost.endsWith('.doubanio.com')
+          if (isDoubanImage) this.requestGate?.noteThrottle(response.status, retryAfterMs)
           gateRelease?.()
           gateRelease = null
           if (RETRYABLE_STATUSES.has(response.status)) {
@@ -487,9 +489,13 @@ export class DownloadManager {
               context: { status: 418 }
             })
           }
+          if (response.status === 403 && task.web && originalHost.endsWith('cnu.cc')) {
+            await response.body?.cancel().catch(() => undefined)
+            throw retryableHttpError(response.status, retryAfterMs)
+          }
           if (response.status < 200 || response.status >= 300) {
             await response.body?.cancel().catch(() => undefined)
-            throw new AppError('ORIGINAL_UNAVAILABLE', `豆瓣返回了 HTTP ${response.status}，原图暂不可用。`, {
+            throw new AppError('ORIGINAL_UNAVAILABLE', `${task.web ? '目标网站' : '豆瓣'}返回了 HTTP ${response.status}，原图暂不可用。`, {
               context: { status: response.status }
             })
           }
