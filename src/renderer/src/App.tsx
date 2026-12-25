@@ -44,6 +44,7 @@ import type {
   ParseAlbumResult,
   ParseMovieResult,
   ParsePersonResult,
+  ParseWebResult,
   SearchCandidate,
   UISettings
 } from '../../shared/models'
@@ -71,6 +72,7 @@ const IDLE_SNAPSHOT: DownloadSnapshot = {
   movie: null,
   person: null,
   album: null,
+  web: null,
   rootDir: null,
   items: [],
   counts: EMPTY_COUNTS,
@@ -175,7 +177,7 @@ export default function App(): React.JSX.Element {
 function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
   const { message } = AntApp.useApp()
   const [input, setInput] = useState('')
-  const [parsed, setParsed] = useState<ParseMovieResult | ParsePersonResult | ParseAlbumResult | null>(null)
+  const [parsed, setParsed] = useState<ParseMovieResult | ParsePersonResult | ParseAlbumResult | ParseWebResult | null>(null)
   const [parsing, setParsing] = useState(false)
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState<SearchCandidate[] | null>(null)
@@ -218,8 +220,10 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
   const taskActive = isActive(snapshot.status)
   const personInfo = parsed && 'person' in parsed ? parsed.person : null
   const albumInfo = parsed && 'album' in parsed ? parsed.album : null
+  const webInfo = parsed && 'web' in parsed ? parsed.web : null
   const movieInfo = parsed && 'movie' in parsed ? parsed.movie : null
-  const singleGallery = personInfo || albumInfo
+  const singleGallery = personInfo || albumInfo || webInfo
+  const singleGalleryTitle = personInfo?.name ?? albumInfo?.name ?? webInfo?.title ?? null
   const imagesByCategory = useMemo(() => {
     const grouped: Record<ImageCategory, MovieImage[]> = { still: [], poster: [], wallpaper: [] }
     for (const image of parsed?.images ?? []) grouped[image.category].push(image)
@@ -248,6 +252,8 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
         ? `已找到 ${result.person.name}，共 ${result.images.length} 张图片`
         : 'album' in result
           ? `已找到相册《${(result as ParseAlbumResult).album.name}》，共 ${result.images.length} 张图片`
+          : 'web' in result
+            ? `已解析网页《${(result as ParseWebResult).web.title}》，共 ${result.images.length} 张候选图片`
           : `已找到《${(result as ParseMovieResult).movie.name}》，共 ${result.images.length} 张图片`
       message.success(successText)
     } catch (error) {
@@ -441,8 +447,8 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
         <section className={`hero ${parsed ? 'hero-compact' : ''}`}>
           <div className="hero-copy">
             <div className="eyebrow"><span /> FILM & PORTRAITS, KEPT FOREVER</div>
-            <h1>{parsed ? (albumInfo ? '继续挑选相册里的画面。' : personInfo ? '继续挑选影人的画面。' : '继续挑选你的画面。') : '把喜欢的画面，留在本地。'}</h1>
-            {!parsed && <p>直接输入电影名或人名搜索候选，也可以粘贴豆瓣电影、人物或相册链接。电影按三类展示；人物和相册解析全部图片并保存到各自同名文件夹。</p>}
+            <h1>{parsed ? (webInfo ? '继续挑选网页里的画面。' : albumInfo ? '继续挑选相册里的画面。' : personInfo ? '继续挑选影人的画面。' : '继续挑选你的画面。') : '把喜欢的画面，留在本地。'}</h1>
+            {!parsed && <p>直接输入电影名或人名搜索候选，也可以粘贴豆瓣链接或任意公开网页链接。通用网页会过滤宽或高不足 600px 的图片。</p>}
           </div>
           <div className="search-row">
             <div className="search-box">
@@ -482,6 +488,17 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
                 <div className="movie-meta"><span>{parsed.images.length} 张图片</span><span>仅下载原图</span><span>直接保存到相册同名文件夹</span></div>
               </div>
               <button className="source-link" onClick={() => { const first = parsed.images[0]; if (first) void openSource(first) }}><LinkOutlined /> 相册来源页</button>
+            </div>
+          )}
+          {parsed && webInfo && (
+            <div className="movie-strip" data-testid="movie-info">
+              <div className="movie-emblem"><span>{webInfo.title.slice(0, 1)}</span></div>
+              <div className="movie-title-block">
+                <div className="movie-kicker">WEB GALLERY · {webInfo.host}</div>
+                <h2>{webInfo.title}</h2>
+                <div className="movie-meta"><span>{parsed.images.length} 张候选图片</span><span>仅保留宽高均不低于 600px</span><span>仅下载原图</span></div>
+              </div>
+              <button className="source-link" onClick={() => { const first = parsed.images[0]; if (first) void openSource(first) }}><LinkOutlined /> 网页来源页</button>
             </div>
           )}
         </section>
@@ -540,8 +557,8 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
               <h2>三步，把电影或影人的画面收进文件夹。</h2>
               <div className="steps">
                 <div className="step-card"><span className="step-no">01</span><div><strong>解析电影或人物</strong><p>电影链接继续解析三类图片；人物详情页链接解析该人物全部图片。</p></div></div>
-                <div className="step-card"><span className="step-no">02</span><div><strong>挑选图片</strong><p>电影按三类展示；人物与相册图片统一展示，均支持全选与大图预览。</p></div></div>
-                <div className="step-card"><span className="step-no">03</span><div><strong>原图入库</strong><p>电影保留分类目录；人物和相册原图直接保存到各自同名文件夹。</p></div></div>
+                <div className="step-card"><span className="step-no">02</span><div><strong>挑选图片</strong><p>电影按三类展示；人物、相册与通用网页统一展示，通用网页过滤不足 600px 的图片。</p></div></div>
+                <div className="step-card"><span className="step-no">03</span><div><strong>原图入库</strong><p>电影保留分类目录；人物、相册和网页原图直接保存到各自同名文件夹。</p></div></div>
               </div>
             </div>
             <div className="poster-composition" aria-hidden="true">
@@ -581,7 +598,7 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
                     return (
                       <article key={image.id} className={`image-card ${isSelected ? 'selected' : ''}`} data-testid={`image-card-${image.id}`}>
                         <button className="image-stage" aria-label={`查看 ${image.id} 大图`} onClick={() => { setPreviewImage(image); setPreviewOriginal(true) }}>
-                          <Image loading="lazy" src={api.previewUrl(image.id, 'thumbnail')} alt={`${singleGallery?.name ?? categoryLabel(image.category)} ${index + 1}`} preview={false} fallback="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='100%25' height='100%25' fill='%23e7e0d3'/%3E%3C/svg%3E" />
+                          <Image loading="lazy" src={api.previewUrl(image.id, 'thumbnail')} alt={`${singleGalleryTitle ?? categoryLabel(image.category)} ${index + 1}`} preview={false} fallback="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect width='100%25' height='100%25' fill='%23e7e0d3'/%3E%3C/svg%3E" />
                           {!image.originalUrl && <span className="no-original">原图地址缺失</span>}
                           <span className="view-hint"><PictureOutlined /> 查看大图</span>
                         </button>
@@ -633,7 +650,7 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
                   {snapshot.status === 'awaiting_login' && <Button type="primary" icon={<LoginOutlined />} data-testid="relogin-button" onClick={() => void requestLogin()}>重新登录</Button>}
                   {taskActive && snapshot.status !== 'cancelling' && <Button danger icon={<StopOutlined />} data-testid="cancel-button" onClick={() => void cancelDownload()}>取消任务</Button>}
                   {canRetry && (failedItems.length > 0 || snapshot.status === 'failed') && <Button type="primary" icon={<ReloadOutlined />} data-testid="retry-button" onClick={() => void retryFailed()}>重试失败项</Button>}
-                  {snapshot.status !== 'running' && snapshot.status !== 'cancelling' && (snapshot.movie || snapshot.person || snapshot.album) && <Button icon={<FolderOpenOutlined />} data-testid="open-directory-button" onClick={() => void openDirectory()}>打开保存目录</Button>}
+                  {snapshot.status !== 'running' && snapshot.status !== 'cancelling' && (snapshot.movie || snapshot.person || snapshot.album || snapshot.web) && <Button icon={<FolderOpenOutlined />} data-testid="open-directory-button" onClick={() => void openDirectory()}>打开保存目录</Button>}
                 </div>
                 {snapshot.status === 'completed' && <div className="task-success" data-testid="task-completed"><CheckOutlined /> 原图已安全保存到本地。</div>}
               </aside>
@@ -657,7 +674,7 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
         </footer>
       )}
 
-      <Modal open={previewImage !== null} onCancel={() => setPreviewImage(null)} footer={null} width={980} centered destroyOnHidden className="preview-modal" title={previewImage ? `${singleGallery?.name ?? categoryLabel(previewImage.category)} · ${previewImage.id}` : ''}>
+      <Modal open={previewImage !== null} onCancel={() => setPreviewImage(null)} footer={null} width={980} centered destroyOnHidden className="preview-modal" title={previewImage ? `${singleGalleryTitle ?? categoryLabel(previewImage.category)} · ${previewImage.id}` : ''}>
         {previewImage && (
           <div className="preview-layout" data-testid="preview-modal">
             <div className="preview-canvas"><img key={previewUrl} src={previewUrl} alt="大图预览" onError={() => { if (previewOriginal) setPreviewOriginal(false) }} /></div>

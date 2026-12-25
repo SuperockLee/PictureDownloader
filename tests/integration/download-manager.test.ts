@@ -321,5 +321,25 @@ describe('DownloadManager end-to-end state machine', () => {
     expect(done.items.find((item) => item.status === 'failed')?.errorMessage).toContain('临时访问限制')
     expect(done.items.find((item) => item.status === 'failed')?.attempt).toBe(1)
   })
+
+  it('filters generic web images whose decoded width or height is below 600px without saving them', async () => {
+    let validationCalls = 0
+    const network = new StubNetwork(() => jpegResponse())
+    const { manager } = createManager(network, {
+      validateImage: async () => {
+        validationCalls += 1
+        return validationCalls === 1
+          ? { mime: 'image/jpeg', extension: 'jpg', width: 800, height: 599 }
+          : { mime: 'image/jpeg', extension: 'jpg', width: 800, height: 600 }
+      }
+    })
+    const web = { title: '网页图集', pageUrl: 'https://example.com/gallery', host: 'example.com' }
+    await manager.start({ web, images: [image('20', 'small'), image('21', 'large')], rootDir: directory, params: { concurrency: 1, minImageWidth: 600, minImageHeight: 600 } })
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
+    expect(done.counts).toMatchObject({ total: 2, success: 1, skipped: 1, failed: 0 })
+    expect(done.items[0]).toMatchObject({ status: 'skipped', savedFileName: null })
+    expect(done.items[1]).toMatchObject({ status: 'success', savedFileName: 'large.jpg' })
+    expect(await readdir(join(directory, '网页图集'))).toEqual(['large.jpg'])
+  })
 })
 

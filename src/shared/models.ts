@@ -87,6 +87,20 @@ export const ParseAlbumResultSchema = z
   .strict()
 export type ParseAlbumResult = z.infer<typeof ParseAlbumResultSchema>
 
+export const WebGallerySchema = z
+  .object({
+    title: z.string().min(1).max(256),
+    pageUrl: z.string().min(1),
+    host: z.string().min(1).max(512)
+  })
+  .strict()
+export type WebGallery = z.infer<typeof WebGallerySchema>
+
+export const ParseWebResultSchema = z
+  .object({ web: WebGallerySchema, images: z.array(MovieImageSchema).max(20000) })
+  .strict()
+export type ParseWebResult = z.infer<typeof ParseWebResultSchema>
+
 export const ItemStatusSchema = z.enum([
   'waiting',
   'downloading',
@@ -173,6 +187,7 @@ export const DownloadSnapshotSchema = z
     movie: MovieSchema.nullable(),
     person: PersonSchema.nullable(),
     album: AlbumSchema.nullable(),
+    web: WebGallerySchema.nullable(),
     rootDir: z.string().nullable(),
     items: z.array(DownloadItemSchema),
     counts: DownloadCountsSchema,
@@ -264,7 +279,9 @@ export const DownloadParamsSchema = z
     itemTimeoutMs: z.number().int().positive(),
     maxRetries: z.number().int().min(0).max(5),
     retryBaseDelayMs: z.number().int().nonnegative(),
-    retryMaxDelayMs: z.number().int().nonnegative()
+    retryMaxDelayMs: z.number().int().nonnegative(),
+    minImageWidth: z.number().int().nonnegative().default(0),
+    minImageHeight: z.number().int().nonnegative().default(0)
   })
   .strict()
 export type DownloadParams = z.infer<typeof DownloadParamsSchema>
@@ -277,5 +294,7 @@ export const DEFAULT_DOWNLOAD_PARAMS: DownloadParams = {
   itemTimeoutMs: 300000,
   maxRetries: 2,
   retryBaseDelayMs: 800,
-  retryMaxDelayMs: 8000
+  retryMaxDelayMs: 8000,
+  minImageWidth: 0,
+  minImageHeight: 0
 }

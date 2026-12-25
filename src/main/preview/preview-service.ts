@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NetworkClient } from '../network/types'
-import type { ParseAlbumResult, ParseMovieResult, ParsePersonResult } from '../../shared/models'
+import type { ParseAlbumResult, ParseMovieResult, ParsePersonResult, ParseWebResult } from '../../shared/models'
 import { doubanImageHeadersForUrl } from '../network/douban-image-headers'
 import type { AdaptiveRequestGate } from '../network/adaptive-request-gate'
 
 interface AllowedMedia {
   thumbnailUrl: string
   originalUrl: string | null
+  headers: Record<string, string> | null
 }
 
 function digest(value: string): string {
@@ -36,17 +37,17 @@ export class PreviewService {
     private readonly requestGate: AdaptiveRequestGate | null = null
   ) {}
 
-  register(result: ParseMovieResult | ParsePersonResult | ParseAlbumResult): void {
+  register(result: ParseMovieResult | ParsePersonResult | ParseAlbumResult | ParseWebResult, headers: Record<string, string> | null = null): void {
     this.allowed.clear()
     for (const image of result.images) {
-      this.allowed.set(image.id, { thumbnailUrl: image.thumbnailUrl, originalUrl: image.originalUrl })
+      this.allowed.set(image.id, { thumbnailUrl: image.thumbnailUrl, originalUrl: image.originalUrl, headers })
     }
   }
 
   registerSearchCandidates(candidates: Array<{ previewId: string; thumbnailUrl: string }>): void {
     this.allowed.clear()
     for (const candidate of candidates) {
-      this.allowed.set(candidate.previewId, { thumbnailUrl: candidate.thumbnailUrl, originalUrl: null })
+      this.allowed.set(candidate.previewId, { thumbnailUrl: candidate.thumbnailUrl, originalUrl: null, headers: null })
     }
   }
 
@@ -54,7 +55,7 @@ export class PreviewService {
     return `app-media://image/${encodeURIComponent(imageId)}?kind=${kind}`
   }
 
-  private resolve(rawUrl: string): { imageId: string; kind: 'thumbnail' | 'original'; url: string } | null {
+  private resolve(rawUrl: string): { imageId: string; kind: 'thumbnail' | 'original'; url: string; headers: Record<string, string> | null } | null {
     try {
       const parsed = new URL(rawUrl)
       if (parsed.protocol !== 'app-media:' || parsed.hostname !== 'image') return null
@@ -63,7 +64,7 @@ export class PreviewService {
       const media = this.allowed.get(imageId)
       if (!media) return null
       const url = kind === 'original' ? (media.originalUrl ?? media.thumbnailUrl) : media.thumbnailUrl
-      return { imageId, kind, url }
+      return { imageId, kind, url, headers: media.headers ? { ...media.headers } : null }
     } catch {
       return null
     }
@@ -89,9 +90,12 @@ export class PreviewService {
       const load = async (): Promise<Response> => {
         const result = await this.network.fetch(resolved.url, {
           signal: combinedSignal,
-          headers: doubanImageHeadersForUrl(resolved.url)
+          headers: resolved.headers ?? doubanImageHeadersForUrl(resolved.url)
         })
-        if (!result.ok) this.requestGate?.noteThrottle(result.status, retryAfterMs(result.headers.get('retry-after'), Date.now()))
+        const host = new URL(resolved.url).hostname
+        if (!result.ok && (host === 'douban.com' || host.endsWith('.douban.com') || host.endsWith('.doubanio.com'))) {
+          this.requestGate?.noteThrottle(result.status, retryAfterMs(result.headers.get('retry-after'), Date.now()))
+        }
         return result
       }
       const response = this.requestGate ? await this.requestGate.run(combinedSignal, load) : await load()

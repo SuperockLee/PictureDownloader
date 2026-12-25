@@ -1,7 +1,7 @@
 import { isAbsolute, relative, resolve } from 'node:path'
 import { dialog, shell, type BrowserWindow } from 'electron'
 import { AppError } from '../../shared/errors'
-import type { AuthStatus, DownloadSnapshot, ParseAlbumResult, ParseMovieResult, ParsePersonResult, SearchCandidate, SettingsPatch, StartDownloadRequest } from '../../shared/models'
+import type { AuthStatus, DownloadSnapshot, ParseAlbumResult, ParseMovieResult, ParsePersonResult, ParseWebResult, SearchCandidate, SettingsPatch, StartDownloadRequest } from '../../shared/models'
 import type { AlbumService } from '../album/album-service'
 import { normalizeAlbumInput } from '../album/album-input'
 import type { AuthManager } from '../auth/auth-manager'
@@ -13,6 +13,8 @@ import { sanitizeFileName } from '../filesystem/filename'
 import type { PreviewService } from '../preview/preview-service'
 import type { SettingsStore } from '../settings/settings-store'
 import type { SearchService } from '../search/search-service'
+import type { WebGalleryService } from '../web/web-gallery-service'
+import { genericImageHeaders } from '../web/web-gallery-service'
 import type { RuntimeConfig } from './runtime-config'
 
 export interface AppControllerDependencies {
@@ -21,6 +23,7 @@ export interface AppControllerDependencies {
   people: PersonService
   search: SearchService
   albums: AlbumService
+  web: WebGalleryService
   downloads: DownloadManager
   preview: PreviewService
   settings: SettingsStore
@@ -29,11 +32,11 @@ export interface AppControllerDependencies {
 }
 
 export class AppController {
-  private current: { kind: 'movie'; result: ParseMovieResult } | { kind: 'person'; result: ParsePersonResult } | { kind: 'album'; result: ParseAlbumResult } | null = null
+  private current: { kind: 'movie'; result: ParseMovieResult } | { kind: 'person'; result: ParsePersonResult } | { kind: 'album'; result: ParseAlbumResult } | { kind: 'web'; result: ParseWebResult } | null = null
 
   constructor(private readonly deps: AppControllerDependencies) {}
 
-  async parseImages(input: string): Promise<ParseMovieResult | ParsePersonResult | ParseAlbumResult> {
+  async parseImages(input: string): Promise<ParseMovieResult | ParsePersonResult | ParseAlbumResult | ParseWebResult> {
     if (normalizeAlbumInput(input)) {
       const result = await this.deps.albums.parseAlbum(input)
       this.current = { kind: 'album', result }
@@ -51,9 +54,17 @@ export class AppController {
         if (!(error instanceof AppError) || error.code !== 'INVALID_INPUT') throw error
       }
     }
-    const result = await this.deps.douban.parseMovie(input)
-    this.current = { kind: 'movie', result }
-    this.deps.preview.register(result)
+    try {
+      const result = await this.deps.douban.parseMovie(input)
+      this.current = { kind: 'movie', result }
+      this.deps.preview.register(result)
+      return result
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== 'INVALID_INPUT' || !/^https?:\/\//i.test(input.trim())) throw error
+    }
+    const result = await this.deps.web.parseWeb(input)
+    this.current = { kind: 'web', result }
+    this.deps.preview.register(result, genericImageHeaders(result.web.pageUrl))
     return result
   }
 
@@ -72,12 +83,13 @@ export class AppController {
       throw new AppError('INVALID_INPUT', '所选图片已失效，请重新解析后选择。')
     }
     const downloadingAllPersonImages = this.current.kind === 'person' && images.length === this.current.result.images.length
+    const webPadding = this.current.kind === 'web' ? { minImageWidth: 600, minImageHeight: 600, imageHeaders: genericImageHeaders(this.current.result.web.pageUrl) } : {}
     const concurrency = downloadingAllPersonImages ? 1 : request.concurrency
     const params = this.deps.config.fastDownloads
-      ? { concurrency, minIntervalMs: 0, responseHeaderTimeoutMs: 4000, bodyIdleTimeoutMs: 4000, itemTimeoutMs: 12000, maxRetries: 2, retryBaseDelayMs: 20, retryMaxDelayMs: 100 }
-      : { concurrency }
+      ? { concurrency, minIntervalMs: 0, responseHeaderTimeoutMs: 4000, bodyIdleTimeoutMs: 4000, itemTimeoutMs: 12000, maxRetries: 2, retryBaseDelayMs: 20, retryMaxDelayMs: 100, ...webPadding }
+      : { concurrency, ...webPadding }
     return this.deps.downloads.start({
-      ...(this.current.kind === 'movie' ? { movie: this.current.result.movie } : this.current.kind === 'person' ? { person: this.current.result.person } : { album: this.current.result.album }),
+      ...(this.current.kind === 'movie' ? { movie: this.current.result.movie } : this.current.kind === 'person' ? { person: this.current.result.person } : this.current.kind === 'album' ? { album: this.current.result.album } : { web: this.current.result.web }),
       images,
       rootDir: request.rootDir,
       params
@@ -102,8 +114,8 @@ export class AppController {
 
   async openSaveDirectory(): Promise<boolean> {
     const snapshot = this.deps.downloads.getSnapshot()
-    if ((!snapshot.movie && !snapshot.person && !snapshot.album) || !snapshot.rootDir) return false
-    const movieComponent = sanitizeFileName((snapshot.person ?? snapshot.album ?? snapshot.movie)!.name).fileName
+    if ((!snapshot.movie && !snapshot.person && !snapshot.album && !snapshot.web) || !snapshot.rootDir) return false
+    const movieComponent = sanitizeFileName((snapshot.person?.name ?? snapshot.album?.name ?? snapshot.web?.title ?? snapshot.movie!.name)).fileName
     const root = resolve(snapshot.rootDir)
     const directory = resolve(root, movieComponent)
     const rel = relative(root, directory)
@@ -122,12 +134,16 @@ export class AppController {
     } catch {
       throw new AppError('INVALID_INPUT')
     }
-    const doubanHost = url.hostname === 'douban.com' || url.hostname.endsWith('.douban.com')
-    if (!this.deps.config.testMode && (url.protocol !== 'https:' || !doubanHost)) {
-      throw new AppError('INVALID_INPUT')
-    }
-    if (this.deps.config.testMode && !doubanHost && !this.deps.config.allowedSourceSuffixes.some((suffix) => url.hostname === suffix || url.hostname.endsWith(`.${suffix}`))) {
-      throw new AppError('INVALID_INPUT')
+    if (this.current?.kind === 'web') {
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new AppError('INVALID_INPUT')
+    } else {
+      const doubanHost = url.hostname === 'douban.com' || url.hostname.endsWith('.douban.com')
+      if (!this.deps.config.testMode && (url.protocol !== 'https:' || !doubanHost)) {
+        throw new AppError('INVALID_INPUT')
+      }
+      if (this.deps.config.testMode && !doubanHost && !this.deps.config.allowedSourceSuffixes.some((suffix) => url.hostname === suffix || url.hostname.endsWith(`.${suffix}`))) {
+        throw new AppError('INVALID_INPUT')
+      }
     }
     await shell.openExternal(url.toString())
     return true

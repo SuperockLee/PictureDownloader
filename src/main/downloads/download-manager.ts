@@ -16,7 +16,8 @@ import {
   type Movie,
   type MovieImage,
   type Person,
-  type Album
+  type Album,
+  type WebGallery
 } from '../../shared/models'
 import { FileCommitter, cleanupStaleParts } from '../filesystem/committer'
 import { resolveOriginalFileName } from '../filesystem/filename'
@@ -48,6 +49,8 @@ export interface StartDownloadInput {
   movie?: Movie
   person?: Person
   album?: Album
+  web?: WebGallery
+  imageHeaders?: Record<string, string>
   images: MovieImage[]
   rootDir: string
   params?: Partial<DownloadParams>
@@ -74,6 +77,7 @@ interface Task {
   movie: Movie | null
   person: Person | null
   album: Album | null
+  web: WebGallery | null
   rootDir: string
   params: DownloadParams
   items: InternalItem[]
@@ -83,6 +87,7 @@ interface Task {
   active: Set<Promise<void>>
   loginGate: LoginGate | null
   directories: DownloadDirectories | PersonDownloadDirectory | null
+  imageHeaders: Record<string, string> | null
   error: DownloadSnapshot['error']
   startedAt: number | null
   finishedAt: number | null
@@ -235,13 +240,15 @@ export class DownloadManager {
     if (this.task && !TERMINAL_STATUSES.has(this.task.status)) {
       throw new AppError('FILE_CONFLICT', '已有下载任务正在进行，请等待完成或先取消。')
     }
-    if (!input.movie && !input.person && !input.album) throw new AppError('INVALID_INPUT')
+    if (!input.movie && !input.person && !input.album && !input.web) throw new AppError('INVALID_INPUT')
     const params: DownloadParams = { ...this.defaults, ...input.params }
     const task: Task = {
       id: randomUUID(),
       movie: input.movie ? { ...input.movie } : null,
       person: input.person ? { ...input.person } : null,
       album: input.album ? { ...input.album } : null,
+      web: input.web ? { ...input.web } : null,
+      imageHeaders: input.imageHeaders ? { ...input.imageHeaders } : null,
       rootDir: input.rootDir,
       params,
       items: input.images.map((image) => ({
@@ -268,8 +275,8 @@ export class DownloadManager {
     this.task = task
     this.emit(task)
     try {
-      if (input.person || input.album) {
-        const directory = await ensurePersonDownloadDirectory(input.rootDir, (input.person ?? input.album)!.name)
+      if (input.person || input.album || input.web) {
+        const directory = await ensurePersonDownloadDirectory(input.rootDir, (input.person?.name ?? input.album?.name ?? input.web!.title))
         task.directories = directory
         task.rootDir = directory.rootDir
         await cleanupStaleParts([directory.targetDir])
@@ -328,8 +335,8 @@ export class DownloadManager {
     const allFailedBecausePrepare = task.error?.stage === 'prepare'
     if (task.error?.code === 'DIRECTORY_CREATE_FAILED') {
       try {
-        task.directories = task.person || task.album
-          ? await ensurePersonDownloadDirectory(task.rootDir, (task.person ?? task.album)!.name)
+        task.directories = task.person || task.album || task.web
+          ? await ensurePersonDownloadDirectory(task.rootDir, (task.person?.name ?? task.album?.name ?? task.web!.title))
           : await ensureDownloadDirectories(task.rootDir, task.movie!.name)
       } catch (error) {
         const appError = error instanceof AppError ? error : new AppError('DIRECTORY_CREATE_FAILED', undefined, { cause: error })
@@ -451,7 +458,7 @@ export class DownloadManager {
           }, task.params.responseHeaderTimeoutMs)
           const response = await this.network.fetch(item.image.originalUrl, {
             signal: attemptController.signal,
-            headers: doubanImageHeadersForUrl(item.image.originalUrl)
+            headers: task.imageHeaders ? { ...task.imageHeaders } : doubanImageHeadersForUrl(item.image.originalUrl)
           })
           if (headerTimer) {
             clearTimeout(headerTimer)
@@ -498,7 +505,7 @@ export class DownloadManager {
             return
           }
 
-          const categoryDir = task.person || task.album
+          const categoryDir = task.person || task.album || task.web
             ? (task.directories as PersonDownloadDirectory).targetDir
             : (task.directories as DownloadDirectories).categories[item.image.category]
           const tempPath = makePartPath(categoryDir)
@@ -536,6 +543,12 @@ export class DownloadManager {
             }
             const validated = await this.validateImage(tempPath)
             if (itemController.signal.aborted) throw abortError(itemController.signal)
+            if (validated.width < task.params.minImageWidth || validated.height < task.params.minImageHeight) {
+              item.status = 'skipped'
+              item.savedFileName = null
+              item.size = null
+              return
+            }
             const name = resolveOriginalFileName({
               contentDisposition: headers['content-disposition'] ?? null,
               finalUrl: response.url || item.image.originalUrl,
@@ -751,6 +764,7 @@ export class DownloadManager {
         movie: null,
         person: null,
         album: null,
+        web: null,
         rootDir: null,
         items: [],
         counts: this.counts(null),
@@ -767,6 +781,7 @@ export class DownloadManager {
       movie: task.movie,
       person: task.person,
       album: task.album,
+      web: task.web,
       rootDir: task.rootDir,
       items: task.items.map((item) => ({
         id: item.id,

@@ -15,6 +15,7 @@ import { PreviewService } from './preview/preview-service'
 import { AdaptiveRequestGate } from './network/adaptive-request-gate'
 import { SearchService } from './search/search-service'
 import { AlbumService } from './album/album-service'
+import { WebGalleryService } from './web/web-gallery-service'
 import { SettingsStore } from './settings/settings-store'
 import { DownloadSnapshotSchema, AuthStatusSchema } from '../shared/models'
 
@@ -131,6 +132,7 @@ async function bootstrap(): Promise<void> {
   )
   const search = new SearchService(network, config, imageRequestGate)
   const albums = new AlbumService(network, config)
+  const web = new WebGalleryService(network, config)
   downloads = new DownloadManager({
     network,
     requestGate: imageRequestGate,
@@ -145,7 +147,7 @@ async function bootstrap(): Promise<void> {
   const preview = new PreviewService(network, join(app.getPath('sessionData'), 'douban-tp-thumbnails'), 128 * 1024 * 1024, imageRequestGate)
   const settings = new SettingsStore(join(userData, 'settings.json'))
   settingsStore = settings
-  const controller = new AppController({ config, douban, people, search, albums, downloads, preview, settings, auth, getWindow: () => mainWindow })
+  const controller = new AppController({ config, douban, people, search, albums, web, downloads, preview, settings, auth, getWindow: () => mainWindow })
   cleanupIpc = registerIpc({ controller, downloads, settings, auth, isTrustedSender: isTrustedIpcSender })
 
   protocol.handle('app-media', (request) => preview.handle(request.url, request.signal))
