@@ -36,6 +36,15 @@ describe('SettingsStore', () => {
   it('rejects out-of-range settings at the shared schema boundary', async () => {
     const store = new SettingsStore(join(directory, 'settings.json'))
     await expect(store.update({ concurrency: 99 })).rejects.toThrow()
+    await expect(store.update({ themeLocation: { label: '无效', latitude: 95, longitude: 0 } })).rejects.toThrow()
+  })
+
+  it('persists a validated solar theme location and restores it', async () => {
+    const path = join(directory, 'settings.json')
+    const store = new SettingsStore(path)
+    const location = { label: '乌鲁木齐', latitude: 43.8256, longitude: 87.6168 }
+    expect(await store.update({ themeLocation: location })).toMatchObject({ themeLocation: location })
+    expect(await new SettingsStore(path).get()).toMatchObject({ themeLocation: location })
   })
 })
 

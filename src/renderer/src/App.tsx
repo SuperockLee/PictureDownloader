@@ -10,6 +10,7 @@ import {
   Input,
   Modal,
   Progress,
+  Select,
   Slider,
   Spin,
   Tooltip,
@@ -22,6 +23,7 @@ import {
   DownloadOutlined,
   ExclamationCircleOutlined,
   FolderOpenOutlined,
+  GlobalOutlined,
   LinkOutlined,
   LockOutlined,
   LoginOutlined,
@@ -46,6 +48,7 @@ import type {
   ParsePersonResult,
   ParseWebResult,
   SearchCandidate,
+  ThemeLocation,
   UISettings
 } from '../../shared/models'
 import { CATEGORY_LABELS, IMAGE_CATEGORIES } from '../../shared/models'
@@ -82,9 +85,36 @@ const IDLE_SNAPSHOT: DownloadSnapshot = {
   error: null
 }
 
-const DEFAULT_SETTINGS: UISettings = { version: 1, recentDirectory: null, concurrency: 1, windowBounds: null }
+const DEFAULT_SETTINGS: UISettings = { version: 1, recentDirectory: null, concurrency: 1, themeLocation: null, windowBounds: null }
 const DEFAULT_AUTH: AuthStatus = { state: 'not_logged_in', persistent: true, hasSavedSession: false, message: null }
 const IMAGE_PAGE_SIZE = 24
+
+const THEME_CITIES: ThemeLocation[] = [
+  { label: '北京', latitude: 39.9042, longitude: 116.4074 }, { label: '上海', latitude: 31.2304, longitude: 121.4737 },
+  { label: '广州', latitude: 23.1291, longitude: 113.2644 }, { label: '深圳', latitude: 22.5431, longitude: 114.0579 },
+  { label: '成都', latitude: 30.5728, longitude: 104.0668 }, { label: '重庆', latitude: 29.563, longitude: 106.5516 },
+  { label: '杭州', latitude: 30.2741, longitude: 120.1551 }, { label: '武汉', latitude: 30.5928, longitude: 114.3055 },
+  { label: '西安', latitude: 34.3416, longitude: 108.9398 }, { label: '南京', latitude: 32.0603, longitude: 118.7969 },
+  { label: '天津', latitude: 39.0842, longitude: 117.2009 }, { label: '苏州', latitude: 31.2989, longitude: 120.5853 },
+  { label: '青岛', latitude: 36.0671, longitude: 120.3826 }, { label: '厦门', latitude: 24.4798, longitude: 118.0894 },
+  { label: '昆明', latitude: 24.8801, longitude: 102.8329 }, { label: '贵阳', latitude: 26.647, longitude: 106.6302 },
+  { label: '南宁', latitude: 22.817, longitude: 108.3665 }, { label: '海口', latitude: 20.044, longitude: 110.1999 },
+  { label: '三亚', latitude: 18.2528, longitude: 109.5119 }, { label: '长沙', latitude: 28.2282, longitude: 112.9388 },
+  { label: '郑州', latitude: 34.7466, longitude: 113.6254 }, { label: '济南', latitude: 36.6512, longitude: 117.12 },
+  { label: '沈阳', latitude: 41.8057, longitude: 123.4317 }, { label: '大连', latitude: 38.914, longitude: 121.6147 },
+  { label: '哈尔滨', latitude: 45.8038, longitude: 126.5349 }, { label: '长春', latitude: 43.8171, longitude: 125.3235 },
+  { label: '石家庄', latitude: 38.0428, longitude: 114.5149 }, { label: '太原', latitude: 37.8706, longitude: 112.5489 },
+  { label: '合肥', latitude: 31.8206, longitude: 117.2272 }, { label: '福州', latitude: 26.0745, longitude: 119.2965 },
+  { label: '南昌', latitude: 28.682, longitude: 115.8579 }, { label: '兰州', latitude: 36.0611, longitude: 103.8343 },
+  { label: '西宁', latitude: 36.6171, longitude: 101.7782 }, { label: '银川', latitude: 38.4872, longitude: 106.2309 },
+  { label: '乌鲁木齐', latitude: 43.8256, longitude: 87.6168 }, { label: '拉萨', latitude: 29.652, longitude: 91.1721 },
+  { label: '呼和浩特', latitude: 40.8424, longitude: 111.749 }, { label: '香港', latitude: 22.3193, longitude: 114.1694 },
+  { label: '澳门', latitude: 22.1987, longitude: 113.5439 }, { label: '台北', latitude: 25.033, longitude: 121.5654 },
+  { label: '东京', latitude: 35.6762, longitude: 139.6503 }, { label: '首尔', latitude: 37.5665, longitude: 126.978 },
+  { label: '新加坡', latitude: 1.3521, longitude: 103.8198 }, { label: '伦敦', latitude: 51.5074, longitude: -0.1278 },
+  { label: '巴黎', latitude: 48.8566, longitude: 2.3522 }, { label: '纽约', latitude: 40.7128, longitude: -74.006 },
+  { label: '洛杉矶', latitude: 34.0522, longitude: -118.2437 }, { label: '悉尼', latitude: -33.8688, longitude: 151.2093 }
+]
 
 const lightTokens = {
   colorPrimary: '#b84f32', colorInfo: '#b84f32', colorSuccess: '#397458', colorWarning: '#b47a24', colorError: '#b33b33',
@@ -139,21 +169,22 @@ function categoryLabel(category: ImageCategory): string {
 }
 
 export default function App(): React.JSX.Element {
+  const [themeLocation, setThemeLocation] = useState<ThemeLocation | null>(null)
   const [uiTheme, setUiTheme] = useState<UiTheme>(() => {
-    const initial = currentSolarTheme()
+    const initial = currentSolarTheme(new Date(), null)
     document.documentElement.dataset.theme = initial
     return initial
   })
   useEffect(() => {
     const update = (): void => {
-      const next = currentSolarTheme()
+      const next = currentSolarTheme(new Date(), themeLocation)
       setUiTheme(next)
       document.documentElement.dataset.theme = next
     }
     update()
     const timer = window.setInterval(update, 30_000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [themeLocation])
   const dark = uiTheme === 'dark'
   return (
     <ConfigProvider
@@ -169,12 +200,12 @@ export default function App(): React.JSX.Element {
         }
       }}
     >
-      <AntApp><AppContent uiTheme={uiTheme} /></AntApp>
+      <AntApp><AppContent uiTheme={uiTheme} setThemeLocation={setThemeLocation} /></AntApp>
     </ConfigProvider>
   )
 }
 
-function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
+function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeLocation: (location: ThemeLocation | null) => void }): React.JSX.Element {
   const { message } = AntApp.useApp()
   const [input, setInput] = useState('')
   const [parsed, setParsed] = useState<ParseMovieResult | ParsePersonResult | ParseAlbumResult | ParseWebResult | null>(null)
@@ -191,6 +222,9 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
   const [snapshot, setSnapshot] = useState<DownloadSnapshot>(IDLE_SNAPSHOT)
   const [auth, setAuth] = useState<AuthStatus>(DEFAULT_AUTH)
   const [ready, setReady] = useState(false)
+  const [themeModalOpen, setThemeModalOpen] = useState(false)
+  const [customLatitude, setCustomLatitude] = useState('')
+  const [customLongitude, setCustomLongitude] = useState('')
 
   useEffect(() => {
     let alive = true
@@ -200,6 +234,7 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
         const loadedSettings = unwrap(settingsResult)
         const loadedSnapshot = unwrap(snapshotResult)
         setSettings(loadedSettings)
+        setThemeLocation(loadedSettings.themeLocation)
         setRootDir(loadedSnapshot.rootDir || loadedSettings.recentDirectory || '')
         setSnapshot(loadedSnapshot)
         setAuth(unwrap(authResult))
@@ -339,6 +374,18 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
     }
   }
 
+  const saveThemeLocation = async (location: ThemeLocation | null): Promise<void> => {
+    try {
+      const updated = unwrap(await api.updateSettings({ themeLocation: location }))
+      setSettings(updated)
+      setThemeLocation(updated.themeLocation)
+      setThemeModalOpen(false)
+      message.success(location ? `主题将按${location.label}的日出日落切换` : '主题已恢复为设备时区代表城市')
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '主题位置保存失败')
+    }
+  }
+
   const startDownload = async (): Promise<void> => {
     if (!parsed) return
     if (!rootDir) {
@@ -434,6 +481,10 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
         </div>
         <div className="topbar-right">
           <span className="local-note"><LockOutlined /> 原图直存 · 本地处理</span>
+          <button className="theme-pill" data-testid="theme-location-button" onClick={() => setThemeModalOpen(true)}>
+            <GlobalOutlined />
+            <span>{settings.themeLocation ? `主题 · ${settings.themeLocation.label}` : `主题 · ${(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC').split('/').pop()?.replaceAll('_', ' ')}`}</span>
+          </button>
           <Dropdown
             menu={{ items: authMenu, onClick: ({ key }) => { if (key === 'logout' || key === 'clear') void handleAuthCommand(key) } }}
             trigger={['click']}
@@ -673,6 +724,36 @@ function AppContent({ uiTheme }: { uiTheme: UiTheme }): React.JSX.Element {
           </div>
         </footer>
       )}
+
+      <Modal open={themeModalOpen} onCancel={() => setThemeModalOpen(false)} footer={null} width={540} centered destroyOnHidden className="theme-location-modal" title="日出日落主题位置">
+        <p className="theme-help">深色主题是否生效取决于当地真实经纬度。全国使用同一时区时，不同城市的实际日落可能相差很久；选择你所在的城市，或填写自己的纬度、经度。位置只保存在本机设置中，不会上传。</p>
+        <label className="theme-field">
+          <span>城市</span>
+          <Select
+            showSearch
+            optionFilterProp="label"
+            value={settings.themeLocation?.label ?? ''}
+            options={[{ value: '', label: '默认：设备时区的代表城市' }, ...THEME_CITIES.map((city) => ({ value: city.label, label: `${city.label}（${city.latitude.toFixed(2)}, ${city.longitude.toFixed(2)}）` }))]}
+            onChange={(value: string) => void saveThemeLocation(value ? THEME_CITIES.find((city) => city.label === value) ?? null : null)}
+          />
+        </label>
+        <div className="theme-custom">
+          <label><span>纬度（-90 到 90）</span><Input type="number" value={customLatitude} onChange={(event) => setCustomLatitude(event.target.value)} placeholder="例如 30.67" /></label>
+          <label><span>经度（-180 到 180）</span><Input type="number" value={customLongitude} onChange={(event) => setCustomLongitude(event.target.value)} placeholder="例如 104.07" /></label>
+          <Button
+            onClick={() => {
+              const latitude = Number(customLatitude)
+              const longitude = Number(customLongitude)
+              if (customLatitude.trim() === '' || customLongitude.trim() === '' || !Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+                message.warning('请输入有效的纬度和经度')
+                return
+              }
+              void saveThemeLocation({ label: `自定义 ${latitude.toFixed(2)}, ${longitude.toFixed(2)}`, latitude, longitude })
+            }}
+          >使用自定义位置</Button>
+        </div>
+        {settings.themeLocation && <Button type="link" onClick={() => void saveThemeLocation(null)}>恢复为设备时区代表城市</Button>}
+      </Modal>
 
       <Modal open={previewImage !== null} onCancel={() => setPreviewImage(null)} footer={null} width={980} centered destroyOnHidden className="preview-modal" title={previewImage ? `${singleGalleryTitle ?? categoryLabel(previewImage.category)} · ${previewImage.id}` : ''}>
         {previewImage && (

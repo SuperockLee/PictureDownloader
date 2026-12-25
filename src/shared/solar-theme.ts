@@ -121,10 +121,10 @@ export function solarThemeAt(date: Date, timeZone: string, coordinates = coordin
   return times.sunrise !== null && times.sunset !== null && timestamp >= times.sunrise && timestamp < times.sunset ? 'light' : 'dark'
 }
 
-export function currentSolarTheme(date = new Date()): UiTheme {
+export function currentSolarTheme(date = new Date(), coordinates?: GeoCoordinates | null): UiTheme {
   try {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-    return solarThemeAt(date, timeZone)
+    return solarThemeAt(date, timeZone, coordinates ?? coordinatesForTimeZone(timeZone, date))
   } catch {
     return 'light'
   }

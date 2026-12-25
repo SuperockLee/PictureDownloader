@@ -227,11 +227,21 @@ export const WindowBoundsSchema = z
   })
   .strict()
 
+export const ThemeLocationSchema = z
+  .object({
+    label: z.string().min(1).max(64),
+    latitude: z.number().finite().min(-90).max(90),
+    longitude: z.number().finite().min(-180).max(180)
+  })
+  .strict()
+export type ThemeLocation = z.infer<typeof ThemeLocationSchema>
+
 export const UISettingsSchema = z
   .object({
     version: z.literal(1).default(1),
     recentDirectory: z.string().max(4096).nullable().default(null),
     concurrency: z.number().int().min(1).max(4).default(1),
+    themeLocation: ThemeLocationSchema.nullable().default(null),
     windowBounds: WindowBoundsSchema.nullable().default(null)
   })
   .strict()
@@ -241,6 +251,7 @@ export const SettingsPatchSchema = z
   .object({
     recentDirectory: z.string().max(4096).nullable().optional(),
     concurrency: z.number().int().min(1).max(4).optional(),
+    themeLocation: ThemeLocationSchema.nullable().optional(),
     windowBounds: WindowBoundsSchema.nullable().optional()
   })
   .strict()

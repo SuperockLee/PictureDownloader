@@ -41,13 +41,13 @@ button { color: inherit; }
 .brand-sub { margin-top: 4px; font-size: 8px; letter-spacing: .22em; color: #9ca9a2; }
 .topbar-right { display: flex; align-items: center; gap: 20px; }
 .local-note { display: flex; align-items: center; gap: 7px; color: #aebbb4; font-size: 12px; }
-.auth-pill {
+.auth-pill, .theme-pill {
   height: 34px; border: 1px solid rgba(255,255,255,.16); border-radius: 99px;
   background: rgba(255,255,255,.06); color: #e7e3d7; padding: 0 14px;
   display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 12px;
   transition: .2s ease;
 }
-.auth-pill:hover { background: rgba(255,255,255,.12); border-color: rgba(232,189,128,.5); }
+.auth-pill:hover, .theme-pill:hover { background: rgba(255,255,255,.12); border-color: rgba(232,189,128,.5); }
 .auth-pill.auth-logged_in { color: #a8d9ba; border-color: rgba(114,190,142,.34); }
 .auth-pill.auth-login_required, .auth-pill.auth-login_window_open { color: #f0c485; border-color: rgba(232,189,128,.45); }
 
@@ -234,6 +234,15 @@ button { color: inherit; }
 .preview-meta span, .preview-meta strong { display: block; }
 .preview-meta span { color: #7b8580; font-size: 10px; margin-bottom: 5px; }
 .preview-meta strong { font-size: 14px; }
+
+.theme-help { margin: 0 0 18px; color: #65716b; font-size: 13px; line-height: 1.75; }
+.theme-field { display: grid; gap: 7px; font-size: 12px; color: #59665f; }
+.theme-field .ant-select { width: 100%; }
+.theme-custom { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; margin-top: 16px; }
+.theme-custom label { display: grid; gap: 7px; font-size: 12px; color: #59665f; }
+html[data-theme='dark'] .theme-help,
+html[data-theme='dark'] .theme-field,
+html[data-theme='dark'] .theme-custom label { color: #a9b8b1; }
 
 .boot-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; color: #69756f; font-size: 12px; background: #f4f0e8; }
 .boot-screen .boot-mark { width: 52px; height: 52px; border-color: #b84f32; color: #b84f32; font-size: 28px; }
