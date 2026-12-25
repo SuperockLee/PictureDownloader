@@ -18,6 +18,7 @@ import {
   type MenuProps
 } from 'antd'
 import {
+  AimOutlined,
   CheckOutlined,
   ClearOutlined,
   DownloadOutlined,
@@ -223,6 +224,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
   const [auth, setAuth] = useState<AuthStatus>(DEFAULT_AUTH)
   const [ready, setReady] = useState(false)
   const [themeModalOpen, setThemeModalOpen] = useState(false)
+  const [locatingTheme, setLocatingTheme] = useState(false)
   const [customLatitude, setCustomLatitude] = useState('')
   const [customLongitude, setCustomLongitude] = useState('')
 
@@ -269,6 +271,13 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
   const displayedImages = visibleImages.slice(0, renderedCount)
   const selectedInGallery = allGalleryImages.filter((image) => selected.has(image.id)).length
   const allImagesSelected = allGalleryImages.length > 0 && selectedInGallery === allGalleryImages.length
+  const themeCityOptions = [
+    { value: '', label: '默认：设备时区的代表城市' },
+    ...THEME_CITIES.map((city) => ({ value: city.label, label: `${city.label}（${city.latitude.toFixed(2)}, ${city.longitude.toFixed(2)}）` })),
+    ...(settings.themeLocation && !THEME_CITIES.some((city) => city.label === settings.themeLocation?.label)
+      ? [{ value: settings.themeLocation.label, label: `${settings.themeLocation.label}（${settings.themeLocation.latitude.toFixed(2)}, ${settings.themeLocation.longitude.toFixed(2)}）` }]
+      : [])
+  ]
 
   const parseReference = async (value: string, displayValue = value): Promise<void> => {
     const previousSearchResults = searchResults
@@ -383,6 +392,23 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
       message.success(location ? `主题将按${location.label}的日出日落切换` : '主题已恢复为设备时区代表城市')
     } catch (error) {
       message.error(error instanceof Error ? error.message : '主题位置保存失败')
+    }
+  }
+
+  const locateThemeLocation = async (): Promise<void> => {
+    if (locatingTheme) return
+    setLocatingTheme(true)
+    try {
+      const location = unwrap(await api.locateTheme())
+      const updated = unwrap(await api.updateSettings({ themeLocation: location }))
+      setSettings(updated)
+      setThemeLocation(updated.themeLocation)
+      setThemeModalOpen(false)
+      message.success(`自动定位成功：${location.label}`)
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '自动定位暂时不可用，请手动选择城市或填写经纬度。')
+    } finally {
+      setLocatingTheme(false)
     }
   }
 
@@ -726,15 +752,27 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
       )}
 
       <Modal open={themeModalOpen} onCancel={() => setThemeModalOpen(false)} footer={null} width={540} centered destroyOnHidden className="theme-location-modal" title="日出日落主题位置">
-        <p className="theme-help">深色主题是否生效取决于当地真实经纬度。全国使用同一时区时，不同城市的实际日落可能相差很久；选择你所在的城市，或填写自己的纬度、经度。位置只保存在本机设置中，不会上传。</p>
+        <p className="theme-help">深色主题是否生效取决于当地真实经纬度。全国使用同一时区时，不同城市的实际日落可能相差很久。点击自动定位时，应用会向公网 IP 地理服务发起一次请求以获取近似城市与经纬度；应用只把返回的城市和坐标保存在本机，不保存公网 IP，也不会在后台持续定位或追踪。VPN、代理或运营商出口可能带来偏差，也可以手动选择城市或填写经纬度。</p>
+        <div className="theme-auto">
+          <Button block icon={<AimOutlined />} loading={locatingTheme} data-testid="auto-locate-location" onClick={() => void locateThemeLocation()}>自动定位当前电脑位置</Button>
+          <small>仅在点击时请求一次，不使用 GPS，也不在后台定位。</small>
+        </div>
         <label className="theme-field">
           <span>城市</span>
           <Select
             showSearch
             optionFilterProp="label"
             value={settings.themeLocation?.label ?? ''}
-            options={[{ value: '', label: '默认：设备时区的代表城市' }, ...THEME_CITIES.map((city) => ({ value: city.label, label: `${city.label}（${city.latitude.toFixed(2)}, ${city.longitude.toFixed(2)}）` }))]}
-            onChange={(value: string) => void saveThemeLocation(value ? THEME_CITIES.find((city) => city.label === value) ?? null : null)}
+            options={themeCityOptions}
+            onChange={(value: string) => {
+              if (!value) {
+                void saveThemeLocation(null)
+                return
+              }
+              const selectedLocation = THEME_CITIES.find((city) => city.label === value)
+                ?? (settings.themeLocation?.label === value ? settings.themeLocation : null)
+              if (selectedLocation) void saveThemeLocation(selectedLocation)
+            }}
           />
         </label>
         <div className="theme-custom">

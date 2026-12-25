@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow, ipcMain, protocol } from 'electron'
 import { AuthManager } from './auth/auth-manager'
 import { AppController } from './app/app-controller'
-import { ElectronNetworkClient } from './app/electron-network'
+import { ElectronDirectNetworkClient, ElectronNetworkClient } from './app/electron-network'
 import { SafeLogger } from './app/logger'
 import { loadRuntimeConfig } from './app/runtime-config'
 import { DoubanService } from './douban/douban-service'
@@ -17,6 +17,7 @@ import { SearchService } from './search/search-service'
 import { AlbumService } from './album/album-service'
 import { WebGalleryService } from './web/web-gallery-service'
 import { SettingsStore } from './settings/settings-store'
+import { LocationService, parseIpWhoPayload } from './location/location-service'
 import { DownloadSnapshotSchema, AuthStatusSchema } from '../shared/models'
 
 const currentDir = dirname(fileURLToPath(import.meta.url))
@@ -147,7 +148,11 @@ async function bootstrap(): Promise<void> {
   const preview = new PreviewService(network, join(app.getPath('sessionData'), 'douban-tp-thumbnails'), 128 * 1024 * 1024, imageRequestGate)
   const settings = new SettingsStore(join(userData, 'settings.json'))
   settingsStore = settings
-  const controller = new AppController({ config, douban, people, search, albums, web, downloads, preview, settings, auth, getWindow: () => mainWindow })
+  const location = new LocationService(new ElectronDirectNetworkClient(), {
+    ...(config.locationUrl ? { endpoints: [{ url: config.locationUrl, parse: parseIpWhoPayload }] } : {}),
+    ...(config.fastDownloads ? { timeoutMs: 2_000 } : {})
+  })
+  const controller = new AppController({ config, douban, people, search, albums, web, downloads, preview, settings, auth, location, getWindow: () => mainWindow })
   cleanupIpc = registerIpc({ controller, downloads, settings, auth, isTrustedSender: isTrustedIpcSender })
 
   protocol.handle('app-media', (request) => preview.handle(request.url, request.signal))

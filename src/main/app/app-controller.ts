@@ -1,7 +1,7 @@
 import { isAbsolute, relative, resolve } from 'node:path'
 import { dialog, shell, type BrowserWindow } from 'electron'
 import { AppError } from '../../shared/errors'
-import type { AuthStatus, DownloadSnapshot, ParseAlbumResult, ParseMovieResult, ParsePersonResult, ParseWebResult, SearchCandidate, SettingsPatch, StartDownloadRequest } from '../../shared/models'
+import type { AuthStatus, DownloadSnapshot, ParseAlbumResult, ParseMovieResult, ParsePersonResult, ParseWebResult, SearchCandidate, SettingsPatch, StartDownloadRequest, ThemeLocation } from '../../shared/models'
 import type { AlbumService } from '../album/album-service'
 import { normalizeAlbumInput } from '../album/album-input'
 import type { AuthManager } from '../auth/auth-manager'
@@ -9,6 +9,7 @@ import type { DoubanService } from '../douban/douban-service'
 import type { PersonService } from '../person/person-service'
 import { normalizePersonInput } from '../person/person-input'
 import type { DownloadManager } from '../downloads/download-manager'
+import type { LocationService } from '../location/location-service'
 import { sanitizeFileName } from '../filesystem/filename'
 import type { PreviewService } from '../preview/preview-service'
 import type { SettingsStore } from '../settings/settings-store'
@@ -28,6 +29,7 @@ export interface AppControllerDependencies {
   preview: PreviewService
   settings: SettingsStore
   auth: AuthManager
+  location: LocationService
   getWindow(): BrowserWindow | null
 }
 
@@ -153,6 +155,10 @@ export class AppController {
 
   async updateSettings(patch: SettingsPatch): Promise<Awaited<ReturnType<SettingsStore['update']>>> {
     return this.deps.settings.update(patch)
+  }
+
+  async locateTheme(): Promise<ThemeLocation> {
+    return this.deps.location.locate()
   }
 
   getAuthStatus(): Promise<AuthStatus> {

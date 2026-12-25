@@ -5,7 +5,7 @@ import { WebGalleryService, genericImageHeaders } from '../../src/main/web/web-g
 
 const config: RuntimeConfig = {
   testMode: true, detailOrigin: null, photoOrigin: null, mobileApiOrigin: null, mobileAssetOrigin: null,
-  personApiOrigin: null, personageApiOrigin: null, searchOrigin: null, albumApiOrigin: null, personSearchOrigin: null,
+  personApiOrigin: null, personageApiOrigin: null, searchOrigin: null, albumApiOrigin: null, personSearchOrigin: null, locationUrl: null,
   loginUrl: 'http://127.0.0.1/login', successUrlPattern: null, allowedImageSuffixes: ['127.0.0.1'], allowedSourceSuffixes: ['127.0.0.1'],
   loginAllowedOrigins: [], cookieDomainSuffixes: ['127.0.0.1'], authCookieNames: ['session'], fastDownloads: true
 }

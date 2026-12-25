@@ -7,6 +7,7 @@ import type {
   SearchCandidate,
   SettingsPatch,
   StartDownloadRequest,
+  ThemeLocation,
   UISettings
 } from './models'
 
@@ -22,6 +23,7 @@ export interface DoubanTpApi {
   openSource(imageId: string): Promise<IpcResult<boolean>>
   getSettings(): Promise<IpcResult<UISettings>>
   updateSettings(patch: SettingsPatch): Promise<IpcResult<UISettings>>
+  locateTheme(): Promise<IpcResult<ThemeLocation>>
   getAuthStatus(): Promise<IpcResult<AuthStatus>>
   logout(): Promise<IpcResult<AuthStatus>>
   clearSession(): Promise<IpcResult<AuthStatus>>

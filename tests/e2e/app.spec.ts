@@ -24,6 +24,7 @@ interface MockState {
   slowAborted: boolean
   downloadHits: Record<string, number>
   loginWrites: number
+  locationHits: number
 }
 
 interface TestHarness {
@@ -71,7 +72,7 @@ function hasAuthCookie(request: IncomingMessage): boolean {
 }
 
 async function startHarness(): Promise<TestHarness> {
-  const state: MockState = { securityDesktop: false, manyImages: false, recoverAvailable: false, slowAborted: false, downloadHits: {}, loginWrites: 0 }
+  const state: MockState = { securityDesktop: false, manyImages: false, recoverAvailable: false, slowAborted: false, downloadHits: {}, loginWrites: 0, locationHits: 0 }
   let baseUrl = ''
   const server = createServer((request, response) => {
     void handleRequest(request, response, state, () => baseUrl)
@@ -94,6 +95,7 @@ async function startHarness(): Promise<TestHarness> {
       photoOrigin: baseUrl,
       mobileApiOrigin: `${baseUrl}/rexxar/api/v2/movie`,
       mobileAssetOrigin: baseUrl,
+      locationUrl: `${baseUrl}/location`,
       loginUrl: `${baseUrl}/passport/login`,
       successUrlPattern: '/login/success',
       allowedImageSuffixes: ['127.0.0.1'],
@@ -157,6 +159,12 @@ async function startHarness(): Promise<TestHarness> {
 
 async function handleRequest(request: IncomingMessage, response: ServerResponse, state: MockState, getBase: () => string): Promise<void> {
   const url = new URL(request.url ?? '/', getBase())
+  if (url.pathname === '/location') {
+    state.locationHits += 1
+    response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+    response.end(JSON.stringify({ success: true, city: 'Nanning', region: 'Guangxi', country: 'China', latitude: 22.8167, longitude: 108.3167 }))
+    return
+  }
   if (url.pathname === '/subject/1292052/') {
     if (state.securityDesktop) {
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
@@ -537,6 +545,27 @@ test('10. 电影模式只保留一个总复选框，勾选一次即可选中剧�
     await selectAll.uncheck()
     await expect(harness.page.getByTestId('selected-count')).toHaveText('0')
     await expect(harness.page.getByTestId('tab-wallpaper')).toContainText('0')
+  } finally {
+    await harness.close()
+  }
+})
+
+test('11. 主题位置仅在点击自动定位后请求一次并保存到本机设置', async () => {
+  const harness = await startHarness()
+  try {
+    expect(harness.state.locationHits).toBe(0)
+    await harness.page.getByTestId('theme-location-button').click()
+    await expect(harness.page.getByTestId('auto-locate-location')).toContainText('自动定位当前电脑位置')
+    expect(harness.state.locationHits).toBe(0)
+
+    await harness.page.getByTestId('auto-locate-location').click()
+    await expect(harness.page.getByTestId('theme-location-button')).toContainText('南宁（自动定位）')
+    await expect(harness.page.locator('.theme-location-modal')).toBeHidden()
+    expect(harness.state.locationHits).toBe(1)
+    await expect.poll(async () => {
+      const saved = JSON.parse(await readFile(join(harness.userData, 'settings.json'), 'utf8')) as { themeLocation?: unknown }
+      return saved.themeLocation
+    }).toEqual({ label: '南宁（自动定位）', latitude: 22.8167, longitude: 108.3167 })
   } finally {
     await harness.close()
   }
