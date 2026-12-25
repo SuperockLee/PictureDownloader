@@ -14,12 +14,12 @@ function rowBytes(width: number, bitsPerPixel: number): number {
   return Math.floor((width * bitsPerPixel + 31) / 32) * 4
 }
 
-function validateRle(data: Buffer, offset: number, logicalLength: number, bitsPerPixel: 4 | 8, width: number, height: number): void {
+function validateRle(data: Buffer, offset: number, bitsPerPixel: 4 | 8, width: number, height: number): void {
   let position = offset
   let x = 0
   let y = 0
   let ended = false
-  while (position + 1 < logicalLength) {
+  while (position + 1 < data.length) {
     const count = data[position]
     const value = data[position + 1]
     position += 2
@@ -39,7 +39,7 @@ function validateRle(data: Buffer, offset: number, logicalLength: number, bitsPe
       break
     }
     if (value === 2) {
-      if (position + 1 >= logicalLength) invalid()
+      if (position + 1 >= data.length) invalid()
       x += data[position]
       y += data[position + 1]
       position += 2
@@ -50,7 +50,7 @@ function validateRle(data: Buffer, offset: number, logicalLength: number, bitsPe
     const pixels = value
     const encodedBytes = bitsPerPixel === 8 ? pixels : Math.ceil(pixels / 2)
     const paddedBytes = encodedBytes + (encodedBytes % 2)
-    if (position + paddedBytes > logicalLength || x + pixels > width) invalid()
+    if (position + paddedBytes > data.length || x + pixels > width) invalid()
     x += pixels
     position += paddedBytes
   }
@@ -61,10 +61,11 @@ function validateRle(data: Buffer, offset: number, logicalLength: number, bitsPe
 export function validateBmpBuffer(data: Buffer): BmpInfo {
   if (data.length < 26 || data.toString('ascii', 0, 2) !== 'BM') invalid()
   const declaredFileSize = data.readUInt32LE(2)
-  if (declaredFileSize !== 0 && (declaredFileSize < 26 || declaredFileSize > data.length)) invalid()
-  // Some Douban legacy files append metadata after the declared BMP body. Validate against
-  // the declared body length while still rejecting files truncated below that length.
-  const logicalLength = declaredFileSize || data.length
+  // The declared size is not trusted as an exact boundary: some Douban legacy encoders
+  // under-report it by the 40-byte DIB header, while others append metadata after it.
+  // A file larger than its declaration is still valid if the complete pixel structure exists;
+  // a declaration larger than the bytes actually downloaded still indicates truncation.
+  if (declaredFileSize !== 0 && declaredFileSize > data.length) invalid()
   const pixelOffset = data.readUInt32LE(10)
   const dibSize = data.readUInt32LE(14)
 
@@ -85,7 +86,7 @@ export function validateBmpBuffer(data: Buffer): BmpInfo {
     compression = 0
     paletteEntrySize = 3
   } else {
-    if (!SUPPORTED_DIB_HEADERS.has(dibSize) || logicalLength < 14 + dibSize) invalid()
+    if (!SUPPORTED_DIB_HEADERS.has(dibSize) || data.length < 14 + dibSize) invalid()
     width = data.readInt32LE(18)
     const signedHeight = data.readInt32LE(22)
     height = Math.abs(signedHeight)
@@ -106,7 +107,7 @@ export function validateBmpBuffer(data: Buffer): BmpInfo {
   if (![1, 4, 8, 16, 24, 32].includes(bitsPerPixel)) invalid()
   const paletteBytes = paletteEntries * paletteEntrySize
   const minimumPixelOffset = colorTableOffset + paletteBytes
-  if (pixelOffset < minimumPixelOffset || pixelOffset >= logicalLength) invalid()
+  if (pixelOffset < minimumPixelOffset || pixelOffset >= data.length) invalid()
 
   const isBitFields = compression === 3
   const isUncompressed = compression === 0
@@ -121,9 +122,9 @@ export function validateBmpBuffer(data: Buffer): BmpInfo {
 
   if (isUncompressed || isBitFields) {
     const expectedPixels = rowBytes(width, bitsPerPixel) * height
-    if (pixelOffset + expectedPixels > logicalLength) invalid()
+    if (pixelOffset + expectedPixels > data.length) invalid()
   } else {
-    validateRle(data, pixelOffset, logicalLength, compression === 1 ? 8 : 4, width, height)
+    validateRle(data, pixelOffset, compression === 1 ? 8 : 4, width, height)
   }
   return { width, height }
 }

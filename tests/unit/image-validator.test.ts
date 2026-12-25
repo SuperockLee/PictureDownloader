@@ -58,4 +58,13 @@ describe('validateImageFile', () => {
     await writeFile(withTrailingMetadata, Buffer.concat([source, Buffer.from('douban legacy metadata')]))
     await expect(validateImageFile(withTrailingMetadata)).resolves.toMatchObject({ mime: 'image/bmp', width: 16, height: 8 })
   })
+
+  it('accepts Douban BMP files whose declared file size omits the 40-byte DIB header', async () => {
+    const source = await readFile(join(process.cwd(), 'tests/fixtures/images/valid.bmp'))
+    const underReported = Buffer.from(source)
+    underReported.writeUInt32LE(source.length - 40, 2)
+    const path = join(directory, 'under-reported-size.bmp')
+    await writeFile(path, underReported)
+    await expect(validateImageFile(path)).resolves.toMatchObject({ mime: 'image/bmp', width: 16, height: 8 })
+  })
 })
