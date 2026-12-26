@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { RuntimeConfig } from '../../src/main/app/runtime-config'
-import type { NetworkClient } from '../../src/main/network/types'
+import type { NetworkClient, NetworkRequestInit } from '../../src/main/network/types'
 import { SearchService } from '../../src/main/search/search-service'
 
 const config: RuntimeConfig = {
   testMode: false, detailOrigin: null, photoOrigin: null, mobileApiOrigin: null, mobileAssetOrigin: null,
-  personApiOrigin: null, personageApiOrigin: null, searchOrigin: null, albumApiOrigin: null, personSearchOrigin: null, locationUrl: null,
+  personApiOrigin: null, personageApiOrigin: null, searchOrigin: null, subjectSearchOrigin: null, albumApiOrigin: null, personSearchOrigin: null, locationUrl: null,
   loginUrl: 'https://accounts.douban.com/passport/login', successUrlPattern: null,
   allowedImageSuffixes: ['doubanio.com', 'douban.com'], allowedSourceSuffixes: ['movie.douban.com'],
   loginAllowedOrigins: ['https://accounts.douban.com'], cookieDomainSuffixes: ['douban.com'], authCookieNames: ['dbcl2'], fastDownloads: false
@@ -13,8 +13,13 @@ const config: RuntimeConfig = {
 
 class Network implements NetworkClient {
   readonly calls: string[] = []
-  constructor(private readonly respond: (url: string) => Response) {}
-  async fetch(url: string): Promise<Response> { this.calls.push(url); return this.respond(url) }
+  readonly requests: Array<{ url: string; init?: NetworkRequestInit }> = []
+  constructor(private readonly respond: (url: string, init?: NetworkRequestInit) => Response) {}
+  async fetch(url: string, init?: NetworkRequestInit): Promise<Response> {
+    this.calls.push(url)
+    this.requests.push({ url, init })
+    return this.respond(url, init)
+  }
 }
 
 describe('SearchService', () => {
@@ -50,6 +55,7 @@ describe('SearchService', () => {
   it('supplements an empty subject suggestion with official personage search results', async () => {
     const network = new Network((url) => {
       if (url.includes('/subject_suggest')) return new Response('[]')
+      if (url.includes('/rexxar/api/v2/search/subjects')) return new Response(JSON.stringify({ subjects: { items: [] } }))
       return new Response(JSON.stringify({ items: [{ target: {
         id: '27260166', title: '张艺谋', latin_title: 'Yimou Zhang', subtype: 'person',
         cover: { normal: { url: 'https://img2.doubanio.com/view/personage/m/public/zhang.jpg' } }
@@ -61,6 +67,62 @@ describe('SearchService', () => {
       reference: 'https://www.douban.com/personage/27260166/', previewId: 'search-person-27260166'
     }])
     expect(result.previews).toEqual([{ previewId: 'search-person-27260166', thumbnailUrl: 'https://img1.doubanio.com/view/personage/m/public/zhang.jpg' }])
+    expect(network.calls).toHaveLength(3)
+    expect(network.calls[1]).toContain('https://m.douban.com/rexxar/api/v2/search/subjects?')
+  })
+
+  it('uses Douban web subject search when the legacy suggestion endpoint returns no candidates', async () => {
+    const network = new Network((url) => {
+      if (url.includes('/subject_suggest')) return new Response('[]')
+      if (url.includes('/rexxar/api/v2/search/subjects')) return new Response(JSON.stringify({
+        subjects: {
+          items: [
+            {
+              layout: 'subject',
+              target_type: 'movie',
+              target: {
+                id: '1300000',
+                title: '少妇的诱惑',
+                year: '1992',
+                card_subtitle: '意大利 / 剧情 / 丁度·巴拉斯',
+                cover_url: 'https://qnmob3-sign.doubanio.com/view/photo/large/public/p123456.jpg?token=test'
+              }
+            },
+            { layout: 'chart', target_type: 'chart', target: { id: 'movie_top250', title: '豆瓣电影 Top250' } }
+          ]
+        }
+      }))
+      return new Response(JSON.stringify({ items: [] }))
+    })
+
+    const result = await new SearchService(network, config).search('少妇的诱惑')
+
+    expect(result.candidates).toEqual([{
+      id: '1300000', type: 'movie', title: '少妇的诱惑', subtitle: '意大利 / 剧情 / 丁度·巴拉斯', year: '1992',
+      reference: 'https://movie.douban.com/subject/1300000/', previewId: 'search-movie-1300000'
+    }])
+    expect(result.previews).toEqual([{
+      previewId: 'search-movie-1300000',
+      thumbnailUrl: 'https://qnmob3-sign.doubanio.com/view/photo/large/public/p123456.jpg?token=test'
+    }])
+    expect(network.calls.map((url) => new URL(url).pathname)).toEqual([
+      '/j/subject_suggest', '/rexxar/api/v2/search/subjects', '/rexxar/api/v2/search/personage'
+    ])
+    // Electron rejects a cross-origin manual Referer before the request leaves the app.
+    expect(network.requests[1].init?.headers?.referer).toBe('https://m.douban.com/search/')
+    expect(Object.fromEntries(new URL(network.calls[1]).searchParams)).toEqual({
+      q: '少妇的诱惑', type: 'movie', loc_id: '', start: '0', count: '20', sort: 'relevance'
+    })
+  })
+
+  it('does not keep sending search requests after the new endpoint asks the client to back off', async () => {
+    const network = new Network((url) => {
+      if (url.includes('/subject_suggest')) return new Response('[]')
+      if (url.includes('/rexxar/api/v2/search/subjects')) return new Response('limited', { status: 429 })
+      throw new Error('person search must not run during cooldown')
+    })
+
+    await expect(new SearchService(network, config).search('少妇的诱惑')).rejects.toMatchObject({ code: 'ACCESS_RESTRICTED' })
     expect(network.calls).toHaveLength(2)
   })
 })

@@ -19,6 +19,34 @@ const RawCandidateSchema = z
 
 const RawResultsSchema = z.array(RawCandidateSchema)
 
+const SubjectSearchSchema = z
+  .object({
+    subjects: z
+      .object({
+        items: z
+          .array(
+            z
+              .object({
+                layout: z.string().nullable().optional(),
+                target_type: z.string().nullable().optional(),
+                target: z
+                  .object({
+                    id: z.union([z.string().min(1), z.number().int().positive()]),
+                    title: z.string().min(1),
+                    year: z.union([z.string(), z.number().int()]).nullable().optional(),
+                    card_subtitle: z.string().nullable().optional(),
+                    cover_url: z.string().nullable().optional()
+                  })
+                  .passthrough()
+              })
+              .passthrough()
+          )
+          .default([])
+      })
+      .passthrough()
+  })
+  .passthrough()
+
 const PersonSearchSchema = z
   .object({
     items: z
@@ -50,6 +78,7 @@ const PersonSearchSchema = z
   .passthrough()
 
 const PERSON_SEARCH_ROOT = 'https://m.douban.com/rexxar/api/v2/search/personage'
+const SUBJECT_SEARCH_ROOT = 'https://m.douban.com/rexxar/api/v2/search/subjects'
 const MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 MicroMessenger/8.0.40'
 
 export interface SearchPreviewMedia {
@@ -175,6 +204,30 @@ export class SearchService {
       if (raw.img && this.imageAllowed(raw.img)) previews.push({ previewId, thumbnailUrl: raw.img })
       if (candidates.length >= 30) break
     }
+    let subjectSearchError: unknown
+    if (candidates.length === 0) {
+      try {
+        const subjectResults = await this.searchSubjects(query)
+        const knownPreviews = new Set(previews.map((preview) => preview.previewId))
+        for (const candidate of subjectResults.candidates) {
+          const key = `${candidate.type}:${candidate.id}`
+          if (seen.has(key) || candidates.length >= 30) continue
+          seen.add(key)
+          candidates.push(candidate)
+        }
+        for (const preview of subjectResults.previews) {
+          if (!knownPreviews.has(preview.previewId)) {
+            knownPreviews.add(preview.previewId)
+            previews.push(preview)
+          }
+        }
+      } catch (error) {
+        // A rate-limit response already put the shared gate into cooldown; do not send another
+        // search request that would only deepen the restriction.
+        if (error instanceof AppError && error.code === 'ACCESS_RESTRICTED') throw error
+        subjectSearchError = error
+      }
+    }
     let people: SearchServiceResult = { candidates: [], previews: [] }
     try {
       people = await this.searchPeople(query)
@@ -192,6 +245,87 @@ export class SearchService {
     }
     const knownPreviews = new Set(previews.map((preview) => preview.previewId))
     for (const preview of people.previews) if (!knownPreviews.has(preview.previewId)) previews.push(preview)
+    if (candidates.length === 0 && subjectSearchError instanceof AppError) throw subjectSearchError
+    return { candidates, previews }
+  }
+
+  /**
+   * Douban's current web search uses this subject endpoint. The older suggest endpoint can be
+   * empty for titles that are visible in a signed-in account on the website, so it is used
+   * only when the suggestion response produced nothing.
+   */
+  private async searchSubjects(query: string): Promise<SearchServiceResult> {
+    const root = this.config.subjectSearchOrigin ?? SUBJECT_SEARCH_ROOT
+    const url = new URL(root)
+    url.searchParams.set('q', query)
+    url.searchParams.set('type', 'movie')
+    url.searchParams.set('loc_id', '')
+    url.searchParams.set('start', '0')
+    url.searchParams.set('count', '20')
+    url.searchParams.set('sort', 'relevance')
+    const signal = AbortSignal.timeout(12_000)
+    const load = async (): Promise<Response> => {
+      const response = await this.network.fetch(url.toString(), {
+        signal,
+        headers: {
+          accept: 'application/json',
+          'accept-language': 'zh-CN,zh;q=0.9',
+          // Electron rejects a cross-origin manual Referer before sending; m.douban.com accepts
+          // its own search page as the same-origin referrer.
+          referer: `${url.origin}/search/`,
+          'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'
+        }
+      })
+      if (!response.ok) this.requestGate?.noteThrottle(response.status, undefined)
+      return response
+    }
+    let response: Response
+    try {
+      response = this.requestGate ? await this.requestGate.run(signal, load) : await load()
+    } catch (error) {
+      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+      throw new AppError(timedOut ? 'NETWORK_TIMEOUT' : 'NETWORK_ERROR', undefined, { cause: error })
+    }
+    if (response.status === 403 || response.status === 418 || response.status === 429) {
+      await response.body?.cancel().catch(() => undefined)
+      throw new AppError('ACCESS_RESTRICTED', '豆瓣搜索暂时限制了访问，请稍后重试。')
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined)
+      throw new AppError('NETWORK_ERROR', '豆瓣搜索暂时不可用，请稍后重试。', { context: { status: response.status } })
+    }
+    const text = await response.text()
+    if (text.length > 1024 * 1024) throw new AppError('PARSE_FAILED', '豆瓣搜索结果过大，无法安全解析。')
+    let parsed: z.infer<typeof SubjectSearchSchema>
+    try {
+      parsed = SubjectSearchSchema.parse(JSON.parse(text) as unknown)
+    } catch (error) {
+      throw new AppError('PARSE_FAILED', undefined, { cause: error })
+    }
+    const candidates: SearchCandidate[] = []
+    const previews: SearchPreviewMedia[] = []
+    const seen = new Set<string>()
+    for (const item of parsed.subjects.items) {
+      if (item.layout !== 'subject' || (item.target_type !== 'movie' && item.target_type !== 'tv')) continue
+      const id = String(item.target.id)
+      if (!/^\d+$/.test(id) || BigInt(id) <= 0n || seen.has(id)) continue
+      const canonicalId = BigInt(id).toString()
+      seen.add(canonicalId)
+      const previewId = `search-movie-${canonicalId}`
+      candidates.push(SearchCandidateSchema.parse({
+        id: canonicalId,
+        type: 'movie',
+        title: item.target.title.replace(/\s+/g, ' ').trim(),
+        subtitle: item.target.card_subtitle?.replace(/\s+/g, ' ').trim() || null,
+        year: item.target.year === null || item.target.year === undefined || String(item.target.year).trim() === '' ? null : String(item.target.year).trim(),
+        reference: `https://movie.douban.com/subject/${canonicalId}/`,
+        previewId
+      }))
+      if (item.target.cover_url && this.imageAllowed(item.target.cover_url)) {
+        previews.push({ previewId, thumbnailUrl: item.target.cover_url })
+      }
+      if (candidates.length >= 30) break
+    }
     return { candidates, previews }
   }
 

@@ -15,6 +15,7 @@ const config: RuntimeConfig = {
   personApiOrigin: null,
   personageApiOrigin: null,
   searchOrigin: null,
+  subjectSearchOrigin: null,
   albumApiOrigin: null,
   personSearchOrigin: null,
   locationUrl: null,

@@ -20,12 +20,22 @@ async function startHarness(): Promise<Harness> {
   const server = createServer((request, response: ServerResponse) => {
     const url = new URL(request.url ?? '/', baseUrl)
     if (url.pathname === '/j/subject_suggest') {
-      if (url.searchParams.get('q') === '张艺谋') { response.writeHead(200, { 'content-type': 'application/json' }); response.end('[]'); return }
+      if (url.searchParams.get('q') !== '银幕与蒂姆') { response.writeHead(200, { 'content-type': 'application/json' }); response.end('[]'); return }
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify([
         { title: '银幕测试片', sub_title: 'Screen Test Movie', year: '1994', img: `${baseUrl}/view/photo/s/public/p9001.jpg`, id: '1292052', type: 'movie' },
         { title: '蒂姆·罗宾斯', sub_title: 'Tim Robbins', img: `${baseUrl}/view/photo/s/public/p17525.jpg`, id: '1054521', type: 'celebrity' }
       ]))
+      return
+    }
+    if (url.pathname === '/rexxar/api/v2/search/subjects') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ subjects: { items: url.searchParams.get('q') === '少妇的诱惑' ? [{
+        layout: 'subject', target_type: 'movie', target: {
+          id: '1300000', title: '少妇的诱惑', year: '1992', card_subtitle: '意大利 / 剧情 / 丁度·巴拉斯',
+          cover_url: `${baseUrl}/view/photo/s/public/p9004.jpg`
+        }
+      }] : [] } }))
       return
     }
     if (url.pathname === '/rexxar/api/v2/search/personage') {
@@ -42,6 +52,12 @@ async function startHarness(): Promise<Harness> {
         { id: 'movie-poster', category: 'poster', thumbnailUrl: `${baseUrl}/view/photo/s/public/p9003.jpg`, originalUrl: `${baseUrl}/view/photo/raw/public/p9003.jpg`, sourceUrl: `${baseUrl}/photos/photo/9003/`, width: 320, height: 200 }
       ] }
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<h1>银幕测试片</h1><script id="douban-tp-data" type="application/json">${JSON.stringify(movie)}</script>`); return
+    }
+    if (url.pathname === '/subject/1300000/') {
+      const movie = { name: '少妇的诱惑', year: 1992, images: [
+        { id: 'shaofu-still', category: 'still', thumbnailUrl: `${baseUrl}/view/photo/s/public/p9004.jpg`, originalUrl: `${baseUrl}/view/photo/raw/public/p9004.jpg`, sourceUrl: `${baseUrl}/photos/photo/9004/`, width: 800, height: 600 }
+      ] }
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<h1>少妇的诱惑</h1><script id="douban-tp-data" type="application/json">${JSON.stringify(movie)}</script>`); return
     }
     if (url.pathname === '/rexxar/api/v2/celebrity/1054521') {
       response.writeHead(200, { 'content-type': 'application/json' }); response.end(DETAIL); return
@@ -70,7 +86,7 @@ async function startHarness(): Promise<Harness> {
   await writeFile(configPath, JSON.stringify({
     detailOrigin: baseUrl, mobileApiOrigin: `${baseUrl}/rexxar/api/v2/movie`, mobileAssetOrigin: baseUrl,
     personApiOrigin: `${baseUrl}/rexxar/api/v2/celebrity`, personageApiOrigin: `${baseUrl}/rexxar/api/v2/personage`, searchOrigin: baseUrl,
-    personSearchOrigin: `${baseUrl}/rexxar/api/v2/search/personage`,
+    personSearchOrigin: `${baseUrl}/rexxar/api/v2/search/personage`, subjectSearchOrigin: `${baseUrl}/rexxar/api/v2/search/subjects`,
     allowedImageSuffixes: ['127.0.0.1'], allowedSourceSuffixes: ['127.0.0.1'], cookieDomainSuffixes: ['127.0.0.1'], fastDownloads: true
   }))
   const app = await electron.launch({ args: ['--no-sandbox', '.'], cwd: ROOT, env: { ...process.env, DOUBAN_TP_E2E: '1', DOUBAN_TP_E2E_CONFIG: configPath, DOUBAN_TP_E2E_USER_DATA: userData, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' } })
@@ -131,5 +147,20 @@ test('影视联想无结果时使用人物搜索补全候选并可进入人物�
     await candidate.click()
     await expect(harness.page.getByTestId('movie-info')).toContainText('张艺谋')
     await expect(harness.page.getByTestId('total-image-count')).toContainText('3 张')
+  } finally { await harness.close() }
+})
+
+test('旧联想接口为空时通过豆瓣新版网页搜索找到电影并进入解析页', async () => {
+  const harness = await startHarness()
+  try {
+    await harness.page.getByTestId('movie-input').fill('少妇的诱惑')
+    await harness.page.getByTestId('parse-button').click()
+    await expect(harness.page.getByTestId('search-results')).toBeVisible()
+    const candidate = harness.page.getByTestId('search-candidate-movie-1300000')
+    await expect(candidate).toContainText('少妇的诱惑')
+    await expect(candidate).toContainText('1992')
+    await candidate.click()
+    await expect(harness.page.getByTestId('movie-info')).toContainText('少妇的诱惑')
+    await expect(harness.page.getByTestId('tab-still')).toContainText('1')
   } finally { await harness.close() }
 })
