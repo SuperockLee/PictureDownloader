@@ -142,8 +142,16 @@ test('名称搜索按电影和人物分组展示候选及预览图', async () =>
   const harness = await startHarness()
   try {
     await search(harness.page)
-    const poster = harness.page.getByTestId('search-candidate-movie-1292052').locator('img')
+    const card = harness.page.getByTestId('search-candidate-movie-1292052')
+    const poster = card.locator('img')
     await expect.poll(() => poster.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(320)
+    await expect(card.locator('.search-candidate-arrow')).toHaveCount(0)
+    await expect(card).not.toContainText('选择 →')
+    const posterBox = await card.locator('.search-candidate-poster').boundingBox()
+    expect(posterBox?.width).toBeGreaterThanOrEqual(80)
+    expect(posterBox?.height).toBeGreaterThanOrEqual(110)
+    const titleSize = await card.locator('.search-candidate-copy strong').evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))
+    expect(titleSize).toBeGreaterThanOrEqual(19)
   } finally { await harness.close() }
 })
 

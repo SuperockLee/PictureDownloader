@@ -655,7 +655,6 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
                               <strong>{candidate.title}</strong>
                               <small>{candidate.year ? `${candidate.year} · ` : ''}{candidate.subtitle || candidate.id}</small>
                             </span>
-                            <span className="search-candidate-arrow">选择 →</span>
                           </button>
                         ))}
                       </div>
