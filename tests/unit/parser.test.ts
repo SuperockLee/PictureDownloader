@@ -50,7 +50,7 @@ describe('movie detail adapter', () => {
 
 describe('photo list adapter', () => {
   it('extracts explicit originals, derives missing originals, and resolves pagination', () => {
-    const parsed = parsePhotoPage(fixture('photo-page.html'), 'still', 'https://movie.douban.com/subject/1292052/photos?type=R', normalized.canonicalUrl)
+    const parsed = parsePhotoPage(fixture('photo-page.html'), 'still', 'https://movie.douban.com/subject/1292052/photos?type=S', normalized.canonicalUrl)
     expect(parsed.images).toHaveLength(2)
     expect(parsed.images[0]).toMatchObject({
       id: 'douban-301',
@@ -59,7 +59,7 @@ describe('photo list adapter', () => {
       height: 1152
     })
     expect(parsed.images[1].originalUrl).toBe('https://img2.doubanio.com/view/photo/raw/public/p302.jpg')
-    expect(parsed.nextPageUrl).toBe('https://movie.douban.com/subject/1292052/photos?start=2&type=R')
+    expect(parsed.nextPageUrl).toBe('https://movie.douban.com/subject/1292052/photos?start=2&type=S')
   })
 
   it('returns an empty page without fabricating images', () => {

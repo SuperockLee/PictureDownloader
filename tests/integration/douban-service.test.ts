@@ -95,8 +95,8 @@ describe('DoubanService parsing contracts', () => {
     }
     const network = new MockNetwork((url) => {
       if (url.endsWith('/subject/1292052/')) return new Response('<h1><span property="v:itemreviewed">真实页面影片</span><span class="year">(1999)</span></h1>')
-      if (url.includes('type=R') && url.includes('start=2')) return new Response(fixture('photo-page-empty.html'))
-      if (url.includes('type=R')) return new Response(fixture('photo-page.html'))
+      if (url.includes('type=S') && url.includes('start=2')) return new Response(fixture('photo-page-empty.html'))
+      if (url.includes('type=S')) return new Response(fixture('photo-page.html'))
       return new Response(fixture('photo-page-empty.html'))
     })
     const result = await new DoubanService(network, config).parseMovie('1292052')
@@ -107,6 +107,8 @@ describe('DoubanService parsing contracts', () => {
     expect(network.calls.some((url) => url.includes('type=R'))).toBe(true)
     expect(network.calls.some((url) => url.includes('type=S'))).toBe(true)
     expect(network.calls.some((url) => url.includes('type=W'))).toBe(true)
+    expect(network.calls.find((url) => url.includes('type=S'))).toContain('/photos?type=S')
+    expect(network.calls.find((url) => url.includes('type=R'))).toContain('/photos?type=R')
     expect(network.calls.some((url) => url.includes('start=2'))).toBe(true)
   })
 

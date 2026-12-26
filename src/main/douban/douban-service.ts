@@ -14,7 +14,8 @@ import { normalizeMovieInput, type NormalizedMovieInput } from './input'
 import { parseMobileMovie, parseMobilePhotoPage } from './mobile-adapter'
 import { isSecurityChallengePage, parseMovieDetail, parsePhotoPage } from './parser'
 
-const PHOTO_TYPE: Record<ImageCategory, string> = { still: 'R', poster: 'S', wallpaper: 'W' }
+// Douban desktop photo pages use S for stills (剧照), R for posters (海报), and W for wallpapers.
+const PHOTO_TYPE: Record<ImageCategory, string> = { still: 'S', poster: 'R', wallpaper: 'W' }
 const PAGE_LIMIT = 4 * 1024 * 1024
 const PAGE_MAX_PAGES = 100
 const MOBILE_API_ROOT = 'https://m.douban.com/rexxar/api/v2/movie'
