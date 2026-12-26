@@ -362,5 +362,82 @@ describe('DownloadManager end-to-end state machine', () => {
     expect(calls).toBe(2)
     expect(await readdir(join(directory, '秋日胶片人像'))).toEqual(['photo.jpg'])
   })
+
+  it('records actual active download time and freezes it on completion', async () => {
+    let now = 1000
+    const network = new StubNetwork(() => {
+      now = 5000
+      return jpegResponse()
+    })
+    const { manager } = createManager(network, { now: () => now })
+
+    await manager.start({ movie, images: [image('30', 'timed')], rootDir: directory })
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
+
+    expect(done.startedAt).toBe(1000)
+    expect(done.finishedAt).toBe(5000)
+    expect(done.timing).toEqual({ elapsedMs: 4000, activeSince: null })
+  })
+
+  it('excludes login wait time and resumes the same active duration after authentication', async () => {
+    let now = 1000
+    let calls = 0
+    const network = new StubNetwork(() => {
+      calls += 1
+      if (calls === 1) {
+        now = 3000
+        return new Response('', { status: 401, headers: { 'x-douban-login-required': '1' } })
+      }
+      now = 68_000
+      return jpegResponse()
+    })
+    const { manager } = createManager(network, {
+      now: () => now,
+      defaultParams: { minIntervalMs: 0, maxRetries: 0, retryBaseDelayMs: 1, retryMaxDelayMs: 5, responseHeaderTimeoutMs: 2000, bodyIdleTimeoutMs: 2000, itemTimeoutMs: 5000 }
+    })
+
+    await manager.start({ movie, images: [image('31', 'login-timed')], rootDir: directory })
+    const paused = await waitFor(manager, (snapshot) => snapshot.status === 'awaiting_login')
+    expect(paused.timing).toEqual({ elapsedMs: 2000, activeSince: null })
+
+    now = 65_000
+    expect(manager.getSnapshot().timing).toEqual({ elapsedMs: 2000, activeSince: null })
+    manager.onLoginSucceeded()
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
+
+    // 2s before login + 3s after login; the 62s spent waiting for the user is excluded.
+    expect(done.timing).toEqual({ elapsedMs: 5000, activeSince: null })
+    expect(done.finishedAt).toBe(68_000)
+  })
+
+  it('accumulates active time across retries without counting the idle gap between runs', async () => {
+    let now = 1000
+    let calls = 0
+    const network = new StubNetwork(() => {
+      calls += 1
+      if (calls === 1) {
+        now = 3000
+        return new Response('missing', { status: 404 })
+      }
+      now = 104_000
+      return jpegResponse()
+    })
+    const { manager } = createManager(network, {
+      now: () => now,
+      defaultParams: { minIntervalMs: 0, maxRetries: 0, retryBaseDelayMs: 1, retryMaxDelayMs: 5, responseHeaderTimeoutMs: 2000, bodyIdleTimeoutMs: 2000, itemTimeoutMs: 5000 }
+    })
+
+    await manager.start({ movie, images: [image('32', 'retry-timed')], rootDir: directory })
+    const failed = await waitFor(manager, (snapshot) => snapshot.status === 'partial_failure')
+    expect(failed.timing).toEqual({ elapsedMs: 2000, activeSince: null })
+
+    now = 100_000
+    await manager.retryFailed()
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
+
+    // 2s in the first run + 4s in the retry; the 97s idle gap is excluded.
+    expect(done.timing).toEqual({ elapsedMs: 6000, activeSince: null })
+    expect(done.finishedAt).toBe(104_000)
+  })
 })
 

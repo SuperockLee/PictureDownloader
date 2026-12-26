@@ -179,6 +179,16 @@ export const DownloadTaskErrorSchema = z
   .object({ code: ErrorCodeSchema, message: z.string(), stage: z.string().nullable() })
   .strict()
 
+export const DownloadTimingSchema = z
+  .object({
+    /** Active download time already accumulated before `activeSince`. */
+    elapsedMs: z.number().int().nonnegative(),
+    /** Start timestamp of the current active segment, or null while paused or terminal. */
+    activeSince: z.number().int().nonnegative().nullable()
+  })
+  .strict()
+export type DownloadTiming = z.infer<typeof DownloadTimingSchema>
+
 export const DownloadSnapshotSchema = z
   .object({
     version: z.number().int().nonnegative(),
@@ -194,6 +204,7 @@ export const DownloadSnapshotSchema = z
     concurrency: z.number().int().min(1).max(4),
     startedAt: z.number().nullable(),
     finishedAt: z.number().nullable(),
+    timing: DownloadTimingSchema,
     error: DownloadTaskErrorSchema.nullable()
   })
   .strict()

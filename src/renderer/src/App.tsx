@@ -37,6 +37,7 @@ import {
   StopOutlined
 } from '@ant-design/icons'
 import zhCN from 'antd/locale/zh_CN'
+import { estimateRemainingDownloadMs, formatDownloadDuration } from '../../shared/download-time'
 import { currentSolarTheme, type UiTheme } from '../../shared/solar-theme'
 import type {
   AuthStatus,
@@ -83,6 +84,7 @@ const IDLE_SNAPSHOT: DownloadSnapshot = {
   concurrency: 1,
   startedAt: null,
   finishedAt: null,
+  timing: { elapsedMs: 0, activeSince: null },
   error: null
 }
 
@@ -221,6 +223,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
   const [settings, setSettings] = useState<UISettings>(DEFAULT_SETTINGS)
   const [rootDir, setRootDir] = useState('')
   const [snapshot, setSnapshot] = useState<DownloadSnapshot>(IDLE_SNAPSHOT)
+  const [clockNow, setClockNow] = useState(() => Date.now())
   const [auth, setAuth] = useState<AuthStatus>(DEFAULT_AUTH)
   const [ready, setReady] = useState(false)
   const [themeModalOpen, setThemeModalOpen] = useState(false)
@@ -239,13 +242,17 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
         setThemeLocation(loadedSettings.themeLocation)
         setRootDir(loadedSnapshot.rootDir || loadedSettings.recentDirectory || '')
         setSnapshot(loadedSnapshot)
+        setClockNow(Date.now())
         setAuth(unwrap(authResult))
         setReady(true)
       })
       .catch((error: unknown) => {
         if (alive) message.error(error instanceof Error ? error.message : '应用初始化失败')
       })
-    const unsubscribeSnapshot = api.onDownloadSnapshot((next) => setSnapshot(next))
+    const unsubscribeSnapshot = api.onDownloadSnapshot((next) => {
+      setSnapshot(next)
+      setClockNow(Date.now())
+    })
     const unsubscribeAuth = api.onAuthStatus((next) => setAuth(next))
     return () => {
       alive = false
@@ -253,6 +260,12 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
       unsubscribeAuth()
     }
   }, [message])
+
+  useEffect(() => {
+    if (snapshot.status !== 'running') return
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [snapshot.status, snapshot.taskId])
 
   const taskActive = isActive(snapshot.status)
   const personInfo = parsed && 'person' in parsed ? parsed.person : null
@@ -425,6 +438,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
     try {
       const next = unwrap(await api.startDownload({ imageIds: [...selected], rootDir, concurrency: settings.concurrency }))
       setSnapshot(next)
+      setClockNow(Date.now())
       if (next.status === 'failed' && next.error) message.error(next.error.message)
     } catch (error) {
       message.error(error instanceof Error ? error.message : '无法开始下载')
@@ -434,6 +448,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
   const cancelDownload = async (): Promise<void> => {
     try {
       setSnapshot(unwrap(await api.cancelDownload()))
+      setClockNow(Date.now())
     } catch (error) {
       message.error(error instanceof Error ? error.message : '取消失败')
     }
@@ -442,6 +457,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
   const retryFailed = async (): Promise<void> => {
     try {
       setSnapshot(unwrap(await api.retryFailed()))
+      setClockNow(Date.now())
     } catch (error) {
       message.error(error instanceof Error ? error.message : '重试失败')
     }
@@ -491,6 +507,23 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
 
   const failedItems = snapshot.items.filter((item) => item.status === 'failed')
   const progressPercent = snapshot.counts.total ? Math.round((snapshot.counts.finished / snapshot.counts.total) * 100) : 0
+  const remainingDownloadMs = estimateRemainingDownloadMs({
+    status: snapshot.status,
+    timing: snapshot.timing,
+    completed: snapshot.counts.finished,
+    total: snapshot.counts.total,
+    now: clockNow
+  })
+  const remainingTimeText = remainingDownloadMs === null
+    ? '正在估算剩余时间…'
+    : remainingDownloadMs === 0
+      ? '即将完成…'
+      : remainingDownloadMs < 1000
+        ? '预计还需不到 1 秒'
+        : `预计还需 ${formatDownloadDuration(remainingDownloadMs)}`
+  const totalDownloadTimeText = snapshot.timing.elapsedMs > 0 && snapshot.timing.elapsedMs < 1000
+    ? '总用时不到 1 秒'
+    : `总用时 ${formatDownloadDuration(snapshot.timing.elapsedMs)}`
   const previewUrl = previewImage ? api.previewUrl(previewImage.id, previewOriginal && previewImage.originalUrl ? 'original' : 'thumbnail') : ''
   const canRetry = snapshot.status === 'partial_failure' || snapshot.status === 'failed'
 
@@ -503,7 +536,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">D</div>
-          <div><div className="brand-name">银幕拾光</div><div className="brand-sub">DOUBAN ORIGINAL ARCHIVE</div></div>
+          <div><div className="brand-name">图片下载器</div><div className="brand-sub">IMAGE DOWNLOADER</div></div>
         </div>
         <div className="topbar-right">
           <span className="local-note"><LockOutlined /> 原图直存 · 本地处理</span>
@@ -714,6 +747,8 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
                   <div className="progress-top"><span>总体进度</span><strong>{progressPercent}%</strong></div>
                   <Progress percent={progressPercent} showInfo={false} strokeColor={uiTheme === 'dark' ? '#d97755' : '#b84f32'} trailColor={uiTheme === 'dark' ? '#2b4036' : '#e9e3d7'} />
                   <div className="progress-detail">已完成 {snapshot.counts.finished} / {snapshot.counts.total}</div>
+                  {snapshot.status === 'running' && <div className="remaining-time" data-testid="remaining-download-time">{remainingTimeText}</div>}
+                  {snapshot.status === 'awaiting_login' && <div className="remaining-time is-paused" data-testid="remaining-download-time">等待登录，剩余时间暂停</div>}
                 </div>
                 <div className="count-grid">
                   <div><b data-testid="count-success">{snapshot.counts.success}</b><span>成功</span></div>
@@ -729,7 +764,12 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
                   {canRetry && (failedItems.length > 0 || snapshot.status === 'failed') && <Button type="primary" icon={<ReloadOutlined />} data-testid="retry-button" onClick={() => void retryFailed()}>重试失败项</Button>}
                   {snapshot.status !== 'running' && snapshot.status !== 'cancelling' && (snapshot.movie || snapshot.person || snapshot.album || snapshot.web) && <Button icon={<FolderOpenOutlined />} data-testid="open-directory-button" onClick={() => void openDirectory()}>打开保存目录</Button>}
                 </div>
-                {snapshot.status === 'completed' && <div className="task-success" data-testid="task-completed"><CheckOutlined /> 原图已安全保存到本地。</div>}
+                {snapshot.status === 'completed' && (
+                  <div className="task-success" data-testid="task-completed">
+                    <CheckOutlined />
+                    <div><span>全部图片下载完成，原图已安全保存到本地。</span><strong data-testid="download-total-time">{totalDownloadTimeText}</strong></div>
+                  </div>
+                )}
               </aside>
             )}
           </div>

@@ -91,6 +91,8 @@ interface Task {
   error: DownloadSnapshot['error']
   startedAt: number | null
   finishedAt: number | null
+  elapsedMs: number
+  activeSince: number | null
   version: number
 }
 
@@ -242,6 +244,7 @@ export class DownloadManager {
     }
     if (!input.movie && !input.person && !input.album && !input.web) throw new AppError('INVALID_INPUT')
     const params: DownloadParams = { ...this.defaults, ...input.params }
+    const startedAt = this.now()
     const task: Task = {
       id: randomUUID(),
       movie: input.movie ? { ...input.movie } : null,
@@ -268,8 +271,10 @@ export class DownloadManager {
       loginGate: null,
       directories: null,
       error: null,
-      startedAt: this.now(),
+      startedAt,
       finishedAt: null,
+      elapsedMs: 0,
+      activeSince: startedAt,
       version: 0
     }
     this.task = task
@@ -288,9 +293,11 @@ export class DownloadManager {
       }
     } catch (error) {
       const appError = error instanceof AppError ? error : new AppError('DIRECTORY_CREATE_FAILED', undefined, { cause: error })
+      const finishedAt = this.now()
+      this.pauseTiming(task, finishedAt)
       task.status = 'failed'
       task.error = { code: appError.code, message: appError.message, stage: 'prepare' }
-      task.finishedAt = this.now()
+      task.finishedAt = finishedAt
       this.emit(task)
       return this.getSnapshot()
     }
@@ -307,6 +314,7 @@ export class DownloadManager {
       return this.getSnapshot()
     }
     task.status = 'cancelling'
+    this.pauseTiming(task)
     task.abortController.abort(new AppError('CANCELLED'))
     this.auth.closeLogin()
     task.loginGate?.resume()
@@ -350,6 +358,7 @@ export class DownloadManager {
     task.status = 'running'
     task.error = null
     task.finishedAt = null
+    this.resumeTiming(task)
     task.abortController = new AbortController()
     task.loginGate = null
     task.queue = new PQueue({ concurrency: task.params.concurrency })
@@ -385,6 +394,7 @@ export class DownloadManager {
     const gate = task.loginGate
     task.loginGate = null
     task.status = 'running'
+    this.resumeTiming(task)
     gate?.resume()
     const limiter = new RequestRateLimiter(task.params.minIntervalMs, this.now, this.delay)
     for (const item of task.items) {
@@ -674,6 +684,7 @@ export class DownloadManager {
       })
       task.loginGate = { promise, resume: () => release() }
       task.status = 'awaiting_login'
+      this.pauseTiming(task)
       task.queue.pause()
       this.emit(task)
       this.auth.openLogin()
@@ -698,9 +709,21 @@ export class DownloadManager {
   private finishIfReady(task: Task): void {
     if (this.task !== task || task.status !== 'running' || task.active.size > 0 || task.queue.size > 0 || task.loginGate) return
     const failed = task.items.filter((item) => item.status === 'failed').length
+    const finishedAt = this.now()
+    this.pauseTiming(task, finishedAt)
     task.status = failed > 0 ? 'partial_failure' : 'completed'
-    task.finishedAt = this.now()
+    task.finishedAt = finishedAt
     this.emit(task)
+  }
+
+  private pauseTiming(task: Task, at = this.now()): void {
+    if (task.activeSince === null) return
+    task.elapsedMs += Math.max(0, at - task.activeSince)
+    task.activeSince = null
+  }
+
+  private resumeTiming(task: Task): void {
+    if (task.activeSince === null) task.activeSince = this.now()
   }
 
   private emit(task: Task): void {
@@ -777,6 +800,7 @@ export class DownloadManager {
         concurrency: this.defaults.concurrency,
         startedAt: null,
         finishedAt: null,
+        timing: { elapsedMs: 0, activeSince: null },
         error: null
       }
     }
@@ -805,6 +829,7 @@ export class DownloadManager {
       concurrency: task.params.concurrency,
       startedAt: task.startedAt,
       finishedAt: task.finishedAt,
+      timing: { elapsedMs: task.elapsedMs, activeSince: task.activeSince },
       error: task.error
     }
   }

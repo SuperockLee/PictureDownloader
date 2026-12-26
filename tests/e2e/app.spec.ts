@@ -317,6 +317,8 @@ async function waitForPart(directory: string, timeoutMs = 3500): Promise<boolean
 test('1. 解析固定页面并在真实窗口中展示电影、三类数量、空分类与大图预览', async () => {
   const harness = await startHarness()
   try {
+    expect(await harness.page.title()).toBe('图片下载器')
+    await expect(harness.page.locator('.brand-name')).toHaveText('图片下载器')
     await parseMovie(harness.page, 'https://movie.douban.com/subject/1292052/?from=share')
     await expect(harness.page.getByTestId('tab-still')).toContainText('3')
     await expect(harness.page.getByTestId('tab-poster')).toContainText('3')
@@ -342,6 +344,8 @@ test('2. 选择图片与目录后下载原图，更新进度并打开结果目�
     await parseMovie(harness.page)
     await selectAndStart(harness.page, ['still-good', 'poster-ok'])
     await expect(harness.page.getByTestId('task-completed')).toBeVisible()
+    await expect(harness.page.getByTestId('task-completed')).toContainText('全部图片下载完成')
+    await expect(harness.page.getByTestId('download-total-time')).toContainText('总用时')
     await expect(harness.page.getByTestId('count-success')).toHaveText('2')
     await expect(harness.page.getByTestId('count-failed')).toHaveText('0')
     const movieDir = join(harness.saveRoot, '银幕测试片')
@@ -386,8 +390,10 @@ test('4. 原图要求登录时打开独立窗口，登录后自动关闭并恢�
     const loginPage = await loginPromise
     await expect(harness.page.getByTestId('login-required-banner')).toBeVisible()
     await expect(harness.page.getByTestId('task-panel')).toContainText('等待豆瓣登录')
+    await expect(harness.page.getByTestId('remaining-download-time')).toContainText('等待登录，剩余时间暂停')
     await loginPage.locator('#login').click()
     await expect(harness.page.getByTestId('task-completed')).toBeVisible()
+    await expect(harness.page.getByTestId('download-total-time')).toContainText('总用时')
     await expect(harness.page.getByTestId('auth-status')).toContainText('豆瓣已登录')
     expect(loginPage.isClosed()).toBe(true)
     expect(harness.state.loginWrites).toBe(1)
@@ -445,6 +451,7 @@ test('6. 取消任务中止下载、清理临时文件并保留已经完成的�
     // stalled stream in the parsed movie order so one completed file is preserved before cancel.
     await selectAndStart(harness.page, ['still-good', 'still-slow'])
     await expect(harness.page.getByTestId('count-success')).toHaveText('1')
+    await expect(harness.page.getByTestId('remaining-download-time')).toContainText(/预计还需|正在估算|即将完成/)
     const stillDir = join(harness.saveRoot, '银幕测试片', '剧照')
     expect(await waitForPart(stillDir)).toBe(true)
     await harness.page.getByTestId('cancel-button').click()

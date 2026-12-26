@@ -72,7 +72,7 @@ async function createMainWindow(settings: SettingsStore): Promise<BrowserWindow>
     minHeight: 680,
     show: false,
     backgroundColor: '#f4f0e8',
-    title: '豆瓣电影图片下载器',
+    title: '图片下载器',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(currentDir, '../preload/index.cjs'),

@@ -194,6 +194,8 @@ button { color: inherit; }
 .progress-top strong { font: 700 23px Georgia, serif; color: #1e3029; }
 .progress-block .ant-progress { margin: 5px 0 2px; }
 .progress-detail { font-size: 11px; color: #86908b; }
+.remaining-time { width: fit-content; margin-top: 8px; padding: 4px 9px; border-radius: 99px; background: #f1eadf; color: #72503f; font-size: 11px; }
+.remaining-time.is-paused { background: #fbf1dd; color: #795119; }
 .count-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 6px; margin-top: 15px; }
 .count-grid > div { background: #f3efe6; border-radius: 10px; padding: 10px 5px; text-align: center; }
 .count-grid b { display: block; font: 700 19px Georgia, serif; }
@@ -207,7 +209,9 @@ button { color: inherit; }
 .failed-row small { display: block; color: #a15045; font-size: 10px; margin-top: 3px; }
 .task-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .task-actions .ant-btn { flex: 1; min-width: 110px; }
-.task-success { display: flex; gap: 7px; align-items: center; color: #397458; background: #eaf4ee; border-radius: 9px; padding: 10px; font-size: 12px; margin-top: 14px; }
+.task-success { display: flex; gap: 8px; align-items: flex-start; color: #397458; background: #eaf4ee; border-radius: 9px; padding: 10px; font-size: 12px; margin-top: 14px; }
+.task-success > div { display: grid; gap: 4px; }
+.task-success strong { font-size: 13px; font-weight: 700; }
 
 .action-dock { position: fixed; z-index: 50; bottom: 0; left: 0; right: 0; padding: 14px 28px 18px; background: rgba(247,243,235,.93); backdrop-filter: blur(18px); border-top: 1px solid rgba(204,195,178,.7); box-shadow: 0 -12px 30px rgba(36,44,40,.06); }
 .dock-inner { max-width: 1360px; margin: 0 auto; display: flex; align-items: center; gap: 20px; }
@@ -327,6 +331,8 @@ html[data-theme='dark'] body { background: #101a16; }
 .app-frame[data-theme='dark'] .load-more-row .ant-btn { background: #22362d; border-color: #456052; color: #f0c2aa; }
 .app-frame[data-theme='dark'] .progress-top { color: #aab9b2; }
 .app-frame[data-theme='dark'] .progress-top strong { color: #f4ebd9; }
+.app-frame[data-theme='dark'] .remaining-time { background: #273a31; color: #efb89d; }
+.app-frame[data-theme='dark'] .remaining-time.is-paused { background: #3b3120; color: #f0c982; }
 .app-frame[data-theme='dark'] .count-grid > div { background: #20332b; }
 .app-frame[data-theme='dark'] .failed-list { border-top-color: #30443a; }
 .app-frame[data-theme='dark'] .failed-row { background: #382725; }
