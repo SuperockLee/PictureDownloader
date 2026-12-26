@@ -140,6 +140,64 @@ export class SearchService {
     if ([...query.replace(/\s/g, '')].length < 2) {
       throw new AppError('INVALID_INPUT', '请输入至少 2 个字符的电影名或人名。')
     }
+    const candidates: SearchCandidate[] = []
+    const previews: SearchPreviewMedia[] = []
+    const seen = new Set<string>()
+    const merge = (result: SearchServiceResult): void => {
+      const knownPreviews = new Set(previews.map((preview) => preview.previewId))
+      for (const candidate of result.candidates) {
+        const key = `${candidate.type}:${candidate.id}`
+        if (seen.has(key) || candidates.length >= 30) continue
+        seen.add(key)
+        candidates.push(candidate)
+      }
+      for (const preview of result.previews) {
+        if (knownPreviews.has(preview.previewId)) continue
+        knownPreviews.add(preview.previewId)
+        previews.push(preview)
+      }
+    }
+
+    let searchError: unknown
+    try {
+      merge(await this.searchSubjects(query))
+    } catch (error) {
+      // A rate-limit response already put the shared gate into cooldown; do not send another
+      // search request that would only deepen the restriction.
+      if (error instanceof AppError && error.code === 'ACCESS_RESTRICTED') throw error
+      searchError = error
+    }
+    if (candidates.length === 0) {
+      try {
+        merge(await this.searchSuggestions(query))
+      } catch (error) {
+        if (error instanceof AppError && error.code === 'ACCESS_RESTRICTED') throw error
+        if (!searchError) searchError = error
+      }
+    }
+
+    let people: SearchServiceResult = { candidates: [], previews: [] }
+    try {
+      people = await this.searchPeople(query)
+    } catch (error) {
+      // Primary search results are already usable; supplemental people search may be
+      // unavailable independently. Only fail when no source produced a candidate.
+      if (candidates.length === 0 && error instanceof AppError) throw error
+    }
+    const existingPeople = new Set(candidates.filter((candidate) => candidate.type === 'person').map((candidate) => `${candidate.title.toLowerCase()}|${(candidate.subtitle ?? '').toLowerCase()}`))
+    for (const candidate of people.candidates) {
+      const label = `${candidate.title.toLowerCase()}|${(candidate.subtitle ?? '').toLowerCase()}`
+      if (existingPeople.has(label)) continue
+      existingPeople.add(label)
+      candidates.push(candidate)
+    }
+    const knownPreviews = new Set(previews.map((preview) => preview.previewId))
+    for (const preview of people.previews) if (!knownPreviews.has(preview.previewId)) previews.push(preview)
+    if (candidates.length === 0 && searchError instanceof AppError) throw searchError
+    return { candidates, previews }
+  }
+
+  private async searchSuggestions(query: string): Promise<SearchServiceResult> {
     const base = this.config.searchOrigin ?? 'https://movie.douban.com'
     const url = new URL('/j/subject_suggest', base)
     url.searchParams.set('q', query)
@@ -204,55 +262,12 @@ export class SearchService {
       if (raw.img && this.imageAllowed(raw.img)) previews.push({ previewId, thumbnailUrl: raw.img })
       if (candidates.length >= 30) break
     }
-    let subjectSearchError: unknown
-    if (candidates.length === 0) {
-      try {
-        const subjectResults = await this.searchSubjects(query)
-        const knownPreviews = new Set(previews.map((preview) => preview.previewId))
-        for (const candidate of subjectResults.candidates) {
-          const key = `${candidate.type}:${candidate.id}`
-          if (seen.has(key) || candidates.length >= 30) continue
-          seen.add(key)
-          candidates.push(candidate)
-        }
-        for (const preview of subjectResults.previews) {
-          if (!knownPreviews.has(preview.previewId)) {
-            knownPreviews.add(preview.previewId)
-            previews.push(preview)
-          }
-        }
-      } catch (error) {
-        // A rate-limit response already put the shared gate into cooldown; do not send another
-        // search request that would only deepen the restriction.
-        if (error instanceof AppError && error.code === 'ACCESS_RESTRICTED') throw error
-        subjectSearchError = error
-      }
-    }
-    let people: SearchServiceResult = { candidates: [], previews: [] }
-    try {
-      people = await this.searchPeople(query)
-    } catch (error) {
-      // subject_suggest already produced usable results; supplemental people search may be
-      // unavailable independently. Only fail when neither source produced a candidate.
-      if (candidates.length === 0 && error instanceof AppError) throw error
-    }
-    const existingPeople = new Set(candidates.filter((candidate) => candidate.type === 'person').map((candidate) => `${candidate.title.toLowerCase()}|${(candidate.subtitle ?? '').toLowerCase()}`))
-    for (const candidate of people.candidates) {
-      const label = `${candidate.title.toLowerCase()}|${(candidate.subtitle ?? '').toLowerCase()}`
-      if (existingPeople.has(label)) continue
-      existingPeople.add(label)
-      candidates.push(candidate)
-    }
-    const knownPreviews = new Set(previews.map((preview) => preview.previewId))
-    for (const preview of people.previews) if (!knownPreviews.has(preview.previewId)) previews.push(preview)
-    if (candidates.length === 0 && subjectSearchError instanceof AppError) throw subjectSearchError
     return { candidates, previews }
   }
 
   /**
-   * Douban's current web search uses this subject endpoint. The older suggest endpoint can be
-   * empty for titles that are visible in a signed-in account on the website, so it is used
-   * only when the suggestion response produced nothing.
+   * Douban's current web search uses this subject endpoint with the isolated login session. The
+   * older suggest endpoint remains a fallback for legacy titles and public autocomplete results.
    */
   private async searchSubjects(query: string): Promise<SearchServiceResult> {
     const root = this.config.subjectSearchOrigin ?? SUBJECT_SEARCH_ROOT

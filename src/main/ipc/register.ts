@@ -28,6 +28,7 @@ export const IPC_CHANNELS = {
   getSettings: 'settings:get',
   updateSettings: 'settings:update',
   locateTheme: 'theme:locate',
+  login: 'auth:login',
   getAuthStatus: 'auth:get',
   logout: 'auth:logout',
   clearSession: 'auth:clear',
@@ -76,6 +77,7 @@ export function registerIpc(deps: IpcDependencies): () => void {
   register(IPC_CHANNELS.getSettings, EmptyRequestSchema, () => deps.settings.get())
   register(IPC_CHANNELS.updateSettings, SettingsPatchSchema, (patch) => deps.controller.updateSettings(patch))
   register(IPC_CHANNELS.locateTheme, EmptyRequestSchema, () => deps.controller.locateTheme())
+  register(IPC_CHANNELS.login, EmptyRequestSchema, () => deps.controller.login())
   register(IPC_CHANNELS.getAuthStatus, EmptyRequestSchema, () => deps.controller.getAuthStatus())
   register(IPC_CHANNELS.logout, EmptyRequestSchema, () => deps.controller.logout())
   register(IPC_CHANNELS.clearSession, EmptyRequestSchema, () => deps.controller.clearSession())

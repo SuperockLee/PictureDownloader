@@ -38,7 +38,8 @@ describe('SearchService', () => {
       { id: '27210551', type: 'person', title: '新版人物', subtitle: null, year: null, reference: 'https://www.douban.com/personage/27210551/', previewId: 'search-person-27210551' }
     ])
     expect(result.previews).toHaveLength(2)
-    expect(network.calls[0]).toBe('https://movie.douban.com/j/subject_suggest?q=%E5%B0%8F%E4%B8%91')
+    expect(network.calls[0]).toContain('https://m.douban.com/rexxar/api/v2/search/subjects?')
+    expect(network.calls[1]).toBe('https://movie.douban.com/j/subject_suggest?q=%E5%B0%8F%E4%B8%91')
   })
 
   it('requires at least two visible characters and makes no request for an invalid query', async () => {
@@ -68,10 +69,10 @@ describe('SearchService', () => {
     }])
     expect(result.previews).toEqual([{ previewId: 'search-person-27260166', thumbnailUrl: 'https://img1.doubanio.com/view/personage/m/public/zhang.jpg' }])
     expect(network.calls).toHaveLength(3)
-    expect(network.calls[1]).toContain('https://m.douban.com/rexxar/api/v2/search/subjects?')
+    expect(network.calls[0]).toContain('https://m.douban.com/rexxar/api/v2/search/subjects?')
   })
 
-  it('uses Douban web subject search when the legacy suggestion endpoint returns no candidates', async () => {
+  it('uses Douban web subject search first and skips legacy suggestions when it returns a movie', async () => {
     const network = new Network((url) => {
       if (url.includes('/subject_suggest')) return new Response('[]')
       if (url.includes('/rexxar/api/v2/search/subjects')) return new Response(JSON.stringify({
@@ -106,11 +107,11 @@ describe('SearchService', () => {
       thumbnailUrl: 'https://qnmob3-sign.doubanio.com/view/photo/large/public/p123456.jpg?token=test'
     }])
     expect(network.calls.map((url) => new URL(url).pathname)).toEqual([
-      '/j/subject_suggest', '/rexxar/api/v2/search/subjects', '/rexxar/api/v2/search/personage'
+      '/rexxar/api/v2/search/subjects', '/rexxar/api/v2/search/personage'
     ])
     // Electron rejects a cross-origin manual Referer before the request leaves the app.
-    expect(network.requests[1].init?.headers?.referer).toBe('https://m.douban.com/search/')
-    expect(Object.fromEntries(new URL(network.calls[1]).searchParams)).toEqual({
+    expect(network.requests[0].init?.headers?.referer).toBe('https://m.douban.com/search/')
+    expect(Object.fromEntries(new URL(network.calls[0]).searchParams)).toEqual({
       q: '少妇的诱惑', type: 'movie', loc_id: '', start: '0', count: '20', sort: 'relevance'
     })
   })
@@ -123,6 +124,6 @@ describe('SearchService', () => {
     })
 
     await expect(new SearchService(network, config).search('少妇的诱惑')).rejects.toMatchObject({ code: 'ACCESS_RESTRICTED' })
-    expect(network.calls).toHaveLength(2)
+    expect(network.calls).toHaveLength(1)
   })
 })

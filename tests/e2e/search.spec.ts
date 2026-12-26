@@ -1,4 +1,4 @@
-import { createServer, type ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,6 +15,10 @@ const PERSONAGE_SEARCH_DETAIL = await readFile(join(ROOT, 'tests/fixtures/person
 
 interface Harness { app: ElectronApplication; page: Page; close(): Promise<void> }
 
+function hasAuthCookie(request: IncomingMessage): boolean {
+  return (request.headers.cookie ?? '').includes('e2e_session=e2e-secret-session-token')
+}
+
 async function startHarness(): Promise<Harness> {
   let baseUrl = ''
   const server = createServer((request, response: ServerResponse) => {
@@ -30,12 +34,33 @@ async function startHarness(): Promise<Harness> {
     }
     if (url.pathname === '/rexxar/api/v2/search/subjects') {
       response.writeHead(200, { 'content-type': 'application/json' })
-      response.end(JSON.stringify({ subjects: { items: url.searchParams.get('q') === '少妇的诱惑' ? [{
+      response.end(JSON.stringify({ subjects: { items: url.searchParams.get('q') === '少妇的诱惑' && hasAuthCookie(request) ? [{
         layout: 'subject', target_type: 'movie', target: {
           id: '1300000', title: '少妇的诱惑', year: '1992', card_subtitle: '意大利 / 剧情 / 丁度·巴拉斯',
           cover_url: `${baseUrl}/view/photo/s/public/p9004.jpg`
         }
       }] : [] } }))
+      return
+    }
+    if (url.pathname === '/passport/login') {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      response.end(`<!doctype html><html><head><title>登录豆瓣</title></head><body>
+        <h1>登录测试账号</h1>
+        <button id="login" onclick="fetch('/mock-login',{method:'POST'}).then(()=>location.href='/login/success')">登录测试账号</button>
+      </body></html>`)
+      return
+    }
+    if (url.pathname === '/mock-login' && request.method === 'POST') {
+      response.writeHead(200, {
+        'content-type': 'text/plain',
+        'set-cookie': 'e2e_session=e2e-secret-session-token; Path=/; HttpOnly; SameSite=Lax'
+      })
+      response.end('ok')
+      return
+    }
+    if (url.pathname === '/login/success') {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      response.end('<html><body>登录成功，正在返回应用…</body></html>')
       return
     }
     if (url.pathname === '/rexxar/api/v2/search/personage') {
@@ -87,6 +112,7 @@ async function startHarness(): Promise<Harness> {
     detailOrigin: baseUrl, mobileApiOrigin: `${baseUrl}/rexxar/api/v2/movie`, mobileAssetOrigin: baseUrl,
     personApiOrigin: `${baseUrl}/rexxar/api/v2/celebrity`, personageApiOrigin: `${baseUrl}/rexxar/api/v2/personage`, searchOrigin: baseUrl,
     personSearchOrigin: `${baseUrl}/rexxar/api/v2/search/personage`, subjectSearchOrigin: `${baseUrl}/rexxar/api/v2/search/subjects`,
+    loginUrl: `${baseUrl}/passport/login`, successUrlPattern: '/login/success', authCookieNames: ['e2e_session'],
     allowedImageSuffixes: ['127.0.0.1'], allowedSourceSuffixes: ['127.0.0.1'], cookieDomainSuffixes: ['127.0.0.1'], fastDownloads: true
   }))
   const app = await electron.launch({ args: ['--no-sandbox', '.'], cwd: ROOT, env: { ...process.env, DOUBAN_TP_E2E: '1', DOUBAN_TP_E2E_CONFIG: configPath, DOUBAN_TP_E2E_USER_DATA: userData, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' } })
@@ -150,10 +176,21 @@ test('影视联想无结果时使用人物搜索补全候选并可进入人物�
   } finally { await harness.close() }
 })
 
-test('旧联想接口为空时通过豆瓣新版网页搜索找到电影并进入解析页', async () => {
+test('登录豆瓣后新版网页搜索可找到匿名态不可见的电影并进入解析页', async () => {
   const harness = await startHarness()
   try {
     await harness.page.getByTestId('movie-input').fill('少妇的诱惑')
+    await harness.page.getByTestId('parse-button').click()
+    await expect(harness.page.getByTestId('search-results')).toBeVisible()
+    await expect(harness.page.getByTestId('search-result-count')).toContainText('0 个候选')
+
+    await harness.page.getByTestId('auth-status').click()
+    const loginPromise = harness.app.waitForEvent('window')
+    await harness.page.getByText('登录豆瓣', { exact: true }).click()
+    const loginPage = await loginPromise
+    await loginPage.locator('#login').click()
+    await expect(harness.page.getByTestId('auth-status')).toContainText('豆瓣已登录')
+
     await harness.page.getByTestId('parse-button').click()
     await expect(harness.page.getByTestId('search-results')).toBeVisible()
     const candidate = harness.page.getByTestId('search-candidate-movie-1300000')

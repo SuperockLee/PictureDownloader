@@ -24,6 +24,7 @@ export interface DoubanTpApi {
   getSettings(): Promise<IpcResult<UISettings>>
   updateSettings(patch: SettingsPatch): Promise<IpcResult<UISettings>>
   locateTheme(): Promise<IpcResult<ThemeLocation>>
+  login(): Promise<IpcResult<AuthStatus>>
   getAuthStatus(): Promise<IpcResult<AuthStatus>>
   logout(): Promise<IpcResult<AuthStatus>>
   clearSession(): Promise<IpcResult<AuthStatus>>

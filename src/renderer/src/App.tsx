@@ -330,7 +330,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
     try {
       const results = unwrap(await api.searchImages(query))
       setSearchResults(results)
-      if (!results.length) message.info('没有找到匹配的电影或人物，请尝试更完整的名称')
+      if (!results.length) message.info('没有找到匹配的电影或人物；若豆瓣网页登录后可见，请先登录豆瓣再重试')
     } catch (error) {
       message.error(error instanceof Error ? error.message : '搜索失败')
     } finally {
@@ -488,8 +488,12 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
     }
   }
 
-  const handleAuthCommand = async (command: 'logout' | 'clear'): Promise<void> => {
+  const handleAuthCommand = async (command: 'login' | 'logout' | 'clear'): Promise<void> => {
     try {
+      if (command === 'login') {
+        setAuth(unwrap(await api.login()))
+        return
+      }
       const next = command === 'logout' ? unwrap(await api.logout()) : unwrap(await api.clearSession())
       setAuth(next)
       if (command === 'logout') message.success('已退出豆瓣登录并清除本机会话')
@@ -501,6 +505,9 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
   const authMenu: MenuProps['items'] = [
     { key: 'status', disabled: true, label: auth.persistent ? (auth.hasSavedSession ? '会话已加密保存' : '暂无已保存会话') : '本次登录不会持久保存' },
     { type: 'divider' },
+    ...(auth.state !== 'logged_in'
+      ? [{ key: 'login', icon: <LoginOutlined />, label: auth.state === 'login_window_open' ? '登录窗口已打开' : '登录豆瓣', disabled: auth.state === 'login_window_open' }]
+      : []),
     { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', disabled: auth.state === 'not_logged_in' },
     { key: 'clear', icon: <ClearOutlined />, label: '清除会话并重新登录' }
   ]
@@ -545,7 +552,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
             <span>{settings.themeLocation ? `主题 · ${settings.themeLocation.label}` : `主题 · ${(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC').split('/').pop()?.replaceAll('_', ' ')}`}</span>
           </button>
           <Dropdown
-            menu={{ items: authMenu, onClick: ({ key }) => { if (key === 'logout' || key === 'clear') void handleAuthCommand(key) } }}
+            menu={{ items: authMenu, onClick: ({ key }) => { if (key === 'login' || key === 'logout' || key === 'clear') void handleAuthCommand(key) } }}
             trigger={['click']}
           >
             <button className={`auth-pill auth-${auth.state}`} data-testid="auth-status"><SafetyCertificateOutlined /><span>{AUTH_LABELS[auth.state]}</span></button>

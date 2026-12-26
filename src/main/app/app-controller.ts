@@ -161,6 +161,11 @@ export class AppController {
     return this.deps.location.locate()
   }
 
+  async login(): Promise<AuthStatus> {
+    this.deps.auth.openLoginWindow()
+    return this.deps.auth.getStatus()
+  }
+
   getAuthStatus(): Promise<AuthStatus> {
     return this.deps.auth.getStatus()
   }
