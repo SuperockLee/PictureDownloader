@@ -318,7 +318,8 @@ test('1. 解析固定页面并在真实窗口中展示电影、三类数量、�
   const harness = await startHarness()
   try {
     expect(await harness.page.title()).toBe('图片下载器')
-    await expect(harness.page.locator('.brand-name')).toHaveText('图片下载器')
+    await expect(harness.page.locator('.brand-name')).toHaveText('银幕拾光')
+    await expect(harness.page.locator('.brand-sub')).toHaveText('DOUBAN ORIGINAL ARCHIVE')
     await parseMovie(harness.page, 'https://movie.douban.com/subject/1292052/?from=share')
     await expect(harness.page.getByTestId('tab-still')).toContainText('3')
     await expect(harness.page.getByTestId('tab-poster')).toContainText('3')

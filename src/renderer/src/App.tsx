@@ -536,7 +536,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">D</div>
-          <div><div className="brand-name">图片下载器</div><div className="brand-sub">IMAGE DOWNLOADER</div></div>
+          <div><div className="brand-name">银幕拾光</div><div className="brand-sub">DOUBAN ORIGINAL ARCHIVE</div></div>
         </div>
         <div className="topbar-right">
           <span className="local-note"><LockOutlined /> 原图直存 · 本地处理</span>
