@@ -17,6 +17,7 @@ const production: RuntimeConfig = {
   personageApiOrigin: null,
   searchOrigin: null,
   subjectSearchOrigin: null,
+  subjectPageSearchOrigin: null,
   albumApiOrigin: null,
   personSearchOrigin: null,
   locationUrl: null,

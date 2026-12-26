@@ -34,12 +34,20 @@ async function startHarness(): Promise<Harness> {
     }
     if (url.pathname === '/rexxar/api/v2/search/subjects') {
       response.writeHead(200, { 'content-type': 'application/json' })
-      response.end(JSON.stringify({ subjects: { items: url.searchParams.get('q') === '少妇的诱惑' && hasAuthCookie(request) ? [{
-        layout: 'subject', target_type: 'movie', target: {
-          id: '1300000', title: '少妇的诱惑', year: '1992', card_subtitle: '意大利 / 剧情 / 丁度·巴拉斯',
-          cover_url: `${baseUrl}/view/photo/s/public/p9004.jpg`
-        }
-      }] : [] } }))
+      response.end(JSON.stringify({ subjects: { items: [] } }))
+      return
+    }
+    if (url.pathname === '/movie/subject_search') {
+      const visible = url.searchParams.get('search_text') === '玉蒲团之玉女心经' && hasAuthCookie(request)
+      const items = visible ? [{
+        id: 1449776,
+        title: '玉蒲团之玉女心经\u200e (1996)',
+        url: 'https://movie.douban.com/subject/1449776/',
+        cover_url: `${baseUrl}/view/photo/s/public/p9004.jpg`,
+        abstract: '中国香港 / 剧情 / 97分钟'
+      }] : []
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      response.end(`<html><script>window.__DATA__ = ${JSON.stringify({ items, total: items.length, error_info: '' })};\nwindow.__USER__ = {};</script></html>`)
       return
     }
     if (url.pathname === '/passport/login') {
@@ -78,11 +86,11 @@ async function startHarness(): Promise<Harness> {
       ] }
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<h1>银幕测试片</h1><script id="douban-tp-data" type="application/json">${JSON.stringify(movie)}</script>`); return
     }
-    if (url.pathname === '/subject/1300000/') {
-      const movie = { name: '少妇的诱惑', year: 1992, images: [
-        { id: 'shaofu-still', category: 'still', thumbnailUrl: `${baseUrl}/view/photo/s/public/p9004.jpg`, originalUrl: `${baseUrl}/view/photo/raw/public/p9004.jpg`, sourceUrl: `${baseUrl}/photos/photo/9004/`, width: 800, height: 600 }
+    if (url.pathname === '/subject/1449776/') {
+      const movie = { name: '玉蒲团之玉女心经', year: 1996, images: [
+        { id: 'yupu-still', category: 'still', thumbnailUrl: `${baseUrl}/view/photo/s/public/p9004.jpg`, originalUrl: `${baseUrl}/view/photo/raw/public/p9004.jpg`, sourceUrl: `${baseUrl}/photos/photo/9004/`, width: 800, height: 600 }
       ] }
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<h1>少妇的诱惑</h1><script id="douban-tp-data" type="application/json">${JSON.stringify(movie)}</script>`); return
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); response.end(`<h1>玉蒲团之玉女心经</h1><script id="douban-tp-data" type="application/json">${JSON.stringify(movie)}</script>`); return
     }
     if (url.pathname === '/rexxar/api/v2/celebrity/1054521') {
       response.writeHead(200, { 'content-type': 'application/json' }); response.end(DETAIL); return
@@ -112,6 +120,7 @@ async function startHarness(): Promise<Harness> {
     detailOrigin: baseUrl, mobileApiOrigin: `${baseUrl}/rexxar/api/v2/movie`, mobileAssetOrigin: baseUrl,
     personApiOrigin: `${baseUrl}/rexxar/api/v2/celebrity`, personageApiOrigin: `${baseUrl}/rexxar/api/v2/personage`, searchOrigin: baseUrl,
     personSearchOrigin: `${baseUrl}/rexxar/api/v2/search/personage`, subjectSearchOrigin: `${baseUrl}/rexxar/api/v2/search/subjects`,
+    subjectPageSearchOrigin: `${baseUrl}/movie/subject_search`,
     loginUrl: `${baseUrl}/passport/login`, successUrlPattern: '/login/success', authCookieNames: ['e2e_session'],
     allowedImageSuffixes: ['127.0.0.1'], allowedSourceSuffixes: ['127.0.0.1'], cookieDomainSuffixes: ['127.0.0.1'], fastDownloads: true
   }))
@@ -176,10 +185,10 @@ test('影视联想无结果时使用人物搜索补全候选并可进入人物�
   } finally { await harness.close() }
 })
 
-test('登录豆瓣后新版网页搜索可找到匿名态不可见的电影并进入解析页', async () => {
+test('登录豆瓣后按网页端搜索页找到匿名态不可见的电影并进入解析页', async () => {
   const harness = await startHarness()
   try {
-    await harness.page.getByTestId('movie-input').fill('少妇的诱惑')
+    await harness.page.getByTestId('movie-input').fill('玉蒲团之玉女心经')
     await harness.page.getByTestId('parse-button').click()
     await expect(harness.page.getByTestId('search-results')).toBeVisible()
     await expect(harness.page.getByTestId('search-result-count')).toContainText('0 个候选')
@@ -193,11 +202,11 @@ test('登录豆瓣后新版网页搜索可找到匿名态不可见的电影并�
 
     await harness.page.getByTestId('parse-button').click()
     await expect(harness.page.getByTestId('search-results')).toBeVisible()
-    const candidate = harness.page.getByTestId('search-candidate-movie-1300000')
-    await expect(candidate).toContainText('少妇的诱惑')
-    await expect(candidate).toContainText('1992')
+    const candidate = harness.page.getByTestId('search-candidate-movie-1449776')
+    await expect(candidate).toContainText('玉蒲团之玉女心经')
+    await expect(candidate).toContainText('1996')
     await candidate.click()
-    await expect(harness.page.getByTestId('movie-info')).toContainText('少妇的诱惑')
+    await expect(harness.page.getByTestId('movie-info')).toContainText('玉蒲团之玉女心经')
     await expect(harness.page.getByTestId('tab-still')).toContainText('1')
   } finally { await harness.close() }
 })

@@ -11,6 +11,7 @@ const TestConfigSchema = z
     personageApiOrigin: z.string().min(1).optional(),
     searchOrigin: z.string().min(1).optional(),
     subjectSearchOrigin: z.string().min(1).optional(),
+    subjectPageSearchOrigin: z.string().min(1).optional(),
     albumApiOrigin: z.string().min(1).optional(),
     personSearchOrigin: z.string().min(1).optional(),
     locationUrl: z.string().min(1).optional(),
@@ -35,6 +36,7 @@ export interface RuntimeConfig {
   personageApiOrigin: string | null
   searchOrigin: string | null
   subjectSearchOrigin: string | null
+  subjectPageSearchOrigin: string | null
   albumApiOrigin: string | null
   personSearchOrigin: string | null
   locationUrl: string | null
@@ -63,6 +65,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv, packaged: boolean): Ru
     personageApiOrigin: null,
     searchOrigin: null,
     subjectSearchOrigin: null,
+    subjectPageSearchOrigin: null,
     albumApiOrigin: null,
     personSearchOrigin: null,
     locationUrl: null,

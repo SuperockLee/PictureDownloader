@@ -9,7 +9,7 @@ import { normalizeAlbumInput } from '../../src/main/album/album-input'
 const fixture = (name: string): string => readFileSync(join(process.cwd(), 'tests/fixtures', name), 'utf8')
 const config: RuntimeConfig = {
   testMode: false, detailOrigin: null, photoOrigin: null, mobileApiOrigin: null, mobileAssetOrigin: null,
-  personApiOrigin: null, personageApiOrigin: null, searchOrigin: null, subjectSearchOrigin: null, albumApiOrigin: null, personSearchOrigin: null, locationUrl: null,
+  personApiOrigin: null, personageApiOrigin: null, searchOrigin: null, subjectSearchOrigin: null, subjectPageSearchOrigin: null, albumApiOrigin: null, personSearchOrigin: null, locationUrl: null,
   loginUrl: 'https://accounts.douban.com/passport/login', successUrlPattern: null,
   allowedImageSuffixes: ['doubanio.com', 'douban.com'], allowedSourceSuffixes: ['movie.douban.com'],
   loginAllowedOrigins: ['https://accounts.douban.com'], cookieDomainSuffixes: ['douban.com'], authCookieNames: ['dbcl2'], fastDownloads: false

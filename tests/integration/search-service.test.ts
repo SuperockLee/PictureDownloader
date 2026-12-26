@@ -5,7 +5,7 @@ import { SearchService } from '../../src/main/search/search-service'
 
 const config: RuntimeConfig = {
   testMode: false, detailOrigin: null, photoOrigin: null, mobileApiOrigin: null, mobileAssetOrigin: null,
-  personApiOrigin: null, personageApiOrigin: null, searchOrigin: null, subjectSearchOrigin: null, albumApiOrigin: null, personSearchOrigin: null, locationUrl: null,
+  personApiOrigin: null, personageApiOrigin: null, searchOrigin: null, subjectSearchOrigin: null, subjectPageSearchOrigin: null, albumApiOrigin: null, personSearchOrigin: null, locationUrl: null,
   loginUrl: 'https://accounts.douban.com/passport/login', successUrlPattern: null,
   allowedImageSuffixes: ['doubanio.com', 'douban.com'], allowedSourceSuffixes: ['movie.douban.com'],
   loginAllowedOrigins: ['https://accounts.douban.com'], cookieDomainSuffixes: ['douban.com'], authCookieNames: ['dbcl2'], fastDownloads: false
@@ -38,8 +38,9 @@ describe('SearchService', () => {
       { id: '27210551', type: 'person', title: '新版人物', subtitle: null, year: null, reference: 'https://www.douban.com/personage/27210551/', previewId: 'search-person-27210551' }
     ])
     expect(result.previews).toHaveLength(2)
-    expect(network.calls[0]).toContain('https://m.douban.com/rexxar/api/v2/search/subjects?')
-    expect(network.calls[1]).toBe('https://movie.douban.com/j/subject_suggest?q=%E5%B0%8F%E4%B8%91')
+    expect(network.calls[0]).toContain('https://search.douban.com/movie/subject_search?')
+    expect(network.calls[1]).toContain('https://m.douban.com/rexxar/api/v2/search/subjects?')
+    expect(network.calls[2]).toBe('https://movie.douban.com/j/subject_suggest?q=%E5%B0%8F%E4%B8%91')
   })
 
   it('requires at least two visible characters and makes no request for an invalid query', async () => {
@@ -68,11 +69,53 @@ describe('SearchService', () => {
       reference: 'https://www.douban.com/personage/27260166/', previewId: 'search-person-27260166'
     }])
     expect(result.previews).toEqual([{ previewId: 'search-person-27260166', thumbnailUrl: 'https://img1.doubanio.com/view/personage/m/public/zhang.jpg' }])
-    expect(network.calls).toHaveLength(3)
-    expect(network.calls[0]).toContain('https://m.douban.com/rexxar/api/v2/search/subjects?')
+    expect(network.calls).toHaveLength(4)
+    expect(network.calls[0]).toContain('https://search.douban.com/movie/subject_search?')
+    expect(network.calls[1]).toContain('https://m.douban.com/rexxar/api/v2/search/subjects?')
   })
 
-  it('uses Douban web subject search first and skips legacy suggestions when it returns a movie', async () => {
+  it('parses the server-rendered Douban movie search page used by the website', async () => {
+    const pageData = {
+      items: [{
+        id: 1449776,
+        title: '玉蒲团之玉女心经\u200e (1996)',
+        url: 'https://movie.douban.com/subject/1449776/',
+        cover_url: 'https://img3.doubanio.com/view/photo/s_ratio_poster/public/p123.jpg',
+        abstract: '中国香港 / 剧情 / 97分钟'
+      }],
+      total: 1,
+      error_info: ''
+    }
+    const network = new Network((url) => {
+      if (url.includes('/movie/subject_search')) {
+        return new Response(`<html><script>window.__DATA__ = ${JSON.stringify(pageData)};\nwindow.__USER__ = {};</script></html>`, {
+          headers: { 'content-type': 'text/html; charset=utf-8' }
+        })
+      }
+      if (url.includes('/search/personage')) return new Response(JSON.stringify({ items: [] }))
+      throw new Error(`Fallback search should not run: ${url}`)
+    })
+
+    const result = await new SearchService(network, config).search('玉蒲团之玉女心经')
+
+    expect(result.candidates).toEqual([{
+      id: '1449776', type: 'movie', title: '玉蒲团之玉女心经', subtitle: '中国香港 / 剧情 / 97分钟', year: '1996',
+      reference: 'https://movie.douban.com/subject/1449776/', previewId: 'search-movie-1449776'
+    }])
+    expect(result.previews).toEqual([{
+      previewId: 'search-movie-1449776',
+      thumbnailUrl: 'https://img3.doubanio.com/view/photo/s_ratio_poster/public/p123.jpg'
+    }])
+    expect(network.calls.map((url) => new URL(url).pathname)).toEqual([
+      '/movie/subject_search', '/rexxar/api/v2/search/personage'
+    ])
+    expect(Object.fromEntries(new URL(network.calls[0]).searchParams)).toEqual({
+      search_text: '玉蒲团之玉女心经', cat: '1002'
+    })
+    expect(network.requests[0].init?.headers?.accept).toContain('text/html')
+  })
+
+  it('uses the subject API when the server-rendered search page is unavailable', async () => {
     const network = new Network((url) => {
       if (url.includes('/subject_suggest')) return new Response('[]')
       if (url.includes('/rexxar/api/v2/search/subjects')) return new Response(JSON.stringify({
@@ -107,11 +150,11 @@ describe('SearchService', () => {
       thumbnailUrl: 'https://qnmob3-sign.doubanio.com/view/photo/large/public/p123456.jpg?token=test'
     }])
     expect(network.calls.map((url) => new URL(url).pathname)).toEqual([
-      '/rexxar/api/v2/search/subjects', '/rexxar/api/v2/search/personage'
+      '/movie/subject_search', '/rexxar/api/v2/search/subjects', '/rexxar/api/v2/search/personage'
     ])
     // Electron rejects a cross-origin manual Referer before the request leaves the app.
-    expect(network.requests[0].init?.headers?.referer).toBe('https://m.douban.com/search/')
-    expect(Object.fromEntries(new URL(network.calls[0]).searchParams)).toEqual({
+    expect(network.requests[1].init?.headers?.referer).toBe('https://m.douban.com/search/')
+    expect(Object.fromEntries(new URL(network.calls[1]).searchParams)).toEqual({
       q: '少妇的诱惑', type: 'movie', loc_id: '', start: '0', count: '20', sort: 'relevance'
     })
   })
@@ -124,6 +167,6 @@ describe('SearchService', () => {
     })
 
     await expect(new SearchService(network, config).search('少妇的诱惑')).rejects.toMatchObject({ code: 'ACCESS_RESTRICTED' })
-    expect(network.calls).toHaveLength(1)
+    expect(network.calls).toHaveLength(2)
   })
 })
