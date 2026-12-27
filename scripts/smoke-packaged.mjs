@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { _electron as electron } from 'playwright'
 
 const root = process.cwd()
-const executablePath = join(root, 'release', 'win-unpacked', '图片下载器.exe')
+const executablePath = join(root, 'release', 'win-unpacked', 'PictureDownloader.exe')
 const userData = await mkdtemp(join(tmpdir(), 'douban-tp-packaged-smoke-'))
 let app
 try {
@@ -17,7 +17,7 @@ try {
   })
   const page = await app.firstWindow()
   await page.getByTestId('movie-input').waitFor({ timeout: 20_000 })
-  if ((await page.title()) !== '图片下载器') throw new Error(`Unexpected window title: ${await page.title()}`)
+  if ((await page.title()) !== 'PictureDownloader') throw new Error(`Unexpected window title: ${await page.title()}`)
   const runtime = await app.evaluate(({ app: electronApp }) => ({
     isPackaged: electronApp.isPackaged,
     version: electronApp.getVersion(),

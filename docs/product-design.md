@@ -1,4 +1,4 @@
-# 豆瓣电影图片下载器 MVP 产品设计文档
+# PictureDownloader MVP 产品设计文档
 
 ## 1. 产品定位
 

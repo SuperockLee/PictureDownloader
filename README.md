@@ -1,4 +1,4 @@
-# 图片下载器
+# PictureDownloader
 
 基于 Electron、React、TypeScript 和 Ant Design 的桌面端应用。输入豆瓣电影详情页链接或纯数字电影 ID 时保留原有分类下载；输入豆瓣人物详情页链接时解析该人物全部图片并直接保存到人物同名文件夹。
 
