@@ -8,6 +8,8 @@
 
 * { box-sizing: border-box; }
 html, body, #root { min-height: 100%; margin: 0; }
+html, body { scrollbar-width: none; -ms-overflow-style: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; height: 0; }
 body { min-width: 960px; background: #f4f0e8; }
 button, input { font: inherit; }
 button { color: inherit; }
@@ -31,16 +33,15 @@ button { color: inherit; }
   border-bottom: 1px solid rgba(255,255,255,.08);
 }
 
-.brand { display: flex; align-items: center; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 14px; }
 .brand-mark, .boot-mark {
-  width: 38px; height: 38px; display: grid; place-items: center;
+  width: 52px; height: 52px; display: grid; place-items: center;
   border: 1px solid #d6a563; color: #e8bd80; border-radius: 50% 50% 46% 54%;
-  font: 700 21px/1 Georgia, serif; transform: rotate(-5deg);
+  font: 700 28px/1 Georgia, serif; transform: rotate(-5deg);
 }
 .brand-name { font: 700 17px/1.2 "STZhongsong", "Songti SC", Georgia, serif; letter-spacing: .14em; }
 .brand-sub { margin-top: 4px; font-size: 8px; letter-spacing: .22em; color: #9ca9a2; }
 .topbar-right { display: flex; align-items: center; gap: 20px; }
-.local-note { display: flex; align-items: center; gap: 7px; color: #aebbb4; font-size: 12px; }
 .auth-pill, .theme-pill {
   height: 34px; border: 1px solid rgba(255,255,255,.16); border-radius: 99px;
   background: rgba(255,255,255,.06); color: #e7e3d7; padding: 0 14px;
@@ -257,7 +258,6 @@ html[data-theme='dark'] .theme-custom label { color: #a9b8b1; }
   .main-shell { padding-left: 26px; padding-right: 26px; }
   .topbar { padding-left: 26px; padding-right: 26px; }
   .workspace.with-status { grid-template-columns: minmax(0,1fr) 286px; }
-  .local-note { display: none; }
   .dock-selection small { display: none; }
   .dock-inner { gap: 13px; }
   .landing-grid { gap: 20px; }

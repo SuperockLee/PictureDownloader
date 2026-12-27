@@ -321,6 +321,16 @@ test('1. 解析固定页面并在真实窗口中展示电影、三类数量、�
     expect(await harness.page.title()).toBe(chineseSystem ? '图片下载器' : 'PictureDownloader')
     await expect(harness.page.locator('.brand-name')).toHaveText('银幕拾光')
     await expect(harness.page.locator('.brand-sub')).toHaveText('DOUBAN ORIGINAL ARCHIVE')
+    await expect(harness.page.getByText('原图直存 · 本地处理')).toHaveCount(0)
+    const scrollbarState = await harness.page.evaluate(() => ({
+      scrollbarWidth: getComputedStyle(document.documentElement).scrollbarWidth,
+      overflowY: getComputedStyle(document.documentElement).overflowY
+    }))
+    expect(scrollbarState.scrollbarWidth).toBe('none')
+    expect(scrollbarState.overflowY).not.toBe('hidden')
+    const brandMark = await harness.page.locator('.brand-mark').boundingBox()
+    expect(brandMark?.width).toBeGreaterThanOrEqual(50)
+    expect(brandMark?.height).toBeGreaterThanOrEqual(50)
     await parseMovie(harness.page, 'https://movie.douban.com/subject/1292052/?from=share')
     await expect(harness.page.getByTestId('tab-still')).toContainText('3')
     await expect(harness.page.getByTestId('tab-poster')).toContainText('3')

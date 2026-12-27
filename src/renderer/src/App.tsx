@@ -546,7 +546,6 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
           <div><div className="brand-name">银幕拾光</div><div className="brand-sub">DOUBAN ORIGINAL ARCHIVE</div></div>
         </div>
         <div className="topbar-right">
-          <span className="local-note"><LockOutlined /> 原图直存 · 本地处理</span>
           <button className="theme-pill" data-testid="theme-location-button" onClick={() => setThemeModalOpen(true)}>
             <GlobalOutlined />
             <span>{settings.themeLocation ? `主题 · ${settings.themeLocation.label}` : `主题 · ${(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC').split('/').pop()?.replaceAll('_', ' ')}`}</span>
