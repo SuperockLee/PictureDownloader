@@ -17,7 +17,9 @@ try {
   })
   const page = await app.firstWindow()
   await page.getByTestId('movie-input').waitFor({ timeout: 20_000 })
-  if ((await page.title()) !== 'PictureDownloader') throw new Error(`Unexpected window title: ${await page.title()}`)
+  const chineseSystem = await page.evaluate(() => navigator.language.toLowerCase().startsWith('zh'))
+  const expectedTitle = chineseSystem ? '图片下载器' : 'PictureDownloader'
+  if ((await page.title()) !== expectedTitle) throw new Error(`Unexpected window title: ${await page.title()}`)
   const runtime = await app.evaluate(({ app: electronApp }) => ({
     isPackaged: electronApp.isPackaged,
     version: electronApp.getVersion(),

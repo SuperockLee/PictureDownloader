@@ -317,7 +317,8 @@ async function waitForPart(directory: string, timeoutMs = 3500): Promise<boolean
 test('1. 解析固定页面并在真实窗口中展示电影、三类数量、空分类与大图预览', async () => {
   const harness = await startHarness()
   try {
-    expect(await harness.page.title()).toBe('PictureDownloader')
+    const chineseSystem = await harness.page.evaluate(() => navigator.language.toLowerCase().startsWith('zh'))
+    expect(await harness.page.title()).toBe(chineseSystem ? '图片下载器' : 'PictureDownloader')
     await expect(harness.page.locator('.brand-name')).toHaveText('银幕拾光')
     await expect(harness.page.locator('.brand-sub')).toHaveText('DOUBAN ORIGINAL ARCHIVE')
     await parseMovie(harness.page, 'https://movie.douban.com/subject/1292052/?from=share')

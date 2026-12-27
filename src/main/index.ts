@@ -7,6 +7,7 @@ import { AppController } from './app/app-controller'
 import { ElectronDirectNetworkClient, ElectronNetworkClient } from './app/electron-network'
 import { SafeLogger } from './app/logger'
 import { loadRuntimeConfig } from './app/runtime-config'
+import { resolveWindowTitle } from '../shared/window-title'
 import { DoubanService } from './douban/douban-service'
 import { PersonService } from './person/person-service'
 import { DownloadManager } from './downloads/download-manager'
@@ -72,7 +73,7 @@ async function createMainWindow(settings: SettingsStore): Promise<BrowserWindow>
     minHeight: 680,
     show: false,
     backgroundColor: '#f4f0e8',
-    title: 'PictureDownloader',
+    title: resolveWindowTitle(app.getLocale()),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(currentDir, '../preload/index.cjs'),
