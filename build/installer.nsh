@@ -29,6 +29,8 @@
 
     l10n_chinese:
       StrCpy $R9 "图片下载器"
+      ; 设置>应用 里的条目名称也跟随语言
+      WriteRegStr SHELL_CONTEXT "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" DisplayName "图片下载器 ${VERSION}"
       Goto l10n_create
 
     l10n_english:
