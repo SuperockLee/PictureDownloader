@@ -39,6 +39,19 @@
     "win": {
       "target": "nsis"
     },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createStartMenuShortcut": false,
+      "createDesktopShortcut": false,
+      "shortcutName": "PictureDownloader",
+      "installerLanguages": [
+        "en_US",
+        "zh_CN"
+      ],
+      "multiLanguageInstaller": true,
+      "include": "build/installer.nsh"
+    },
     "mac": {
       "target": "dmg",
       "category": "public.app-category.utilities"

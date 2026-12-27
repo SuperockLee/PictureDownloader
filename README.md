@@ -24,6 +24,8 @@ Windows 安装包：
 npm run dist
 ```
 
+安装包在中文系统上会把开始菜单与桌面快捷方式命名为“图片下载器”，其他语言显示为 PictureDownloader；安装包文件名本身受 GitHub Releases 只支持 ASCII 的限制，长期使用英文名。
+
 电影模式保存结构保持不变：
 
 ```text
