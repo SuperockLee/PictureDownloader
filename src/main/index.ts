@@ -72,6 +72,7 @@ async function createMainWindow(settings: SettingsStore): Promise<BrowserWindow>
     minWidth: 960,
     minHeight: 680,
     show: false,
+    icon: app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(currentDir, '../../build/icon.png'),
     backgroundColor: '#f4f0e8',
     title: resolveWindowTitle(app.getLocale()),
     autoHideMenuBar: true,
