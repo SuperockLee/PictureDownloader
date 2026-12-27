@@ -542,7 +542,6 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
     <div className="app-frame" data-theme={uiTheme}>
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark">D</div>
           <div><div className="brand-name">银幕拾光</div><div className="brand-sub">DOUBAN ORIGINAL ARCHIVE</div></div>
         </div>
         <div className="topbar-right">
