@@ -439,5 +439,26 @@ describe('DownloadManager end-to-end state machine', () => {
     expect(done.timing).toEqual({ elapsedMs: 6000, activeSince: null })
     expect(done.finishedAt).toBe(104_000)
   })
+
+  it('uses the largest available image immediately when the raw original returns 404', async () => {
+    const rawUrl = 'https://img1.doubanio.com/view/photo/raw/public/p2366473821.jpg'
+    const fallbackUrl = 'https://img2.doubanio.com/view/photo/l/public/p2366473821.jpg'
+    const network = new StubNetwork((url) => {
+      if (url === rawUrl) return new Response('missing raw', { status: 404 })
+      if (url === fallbackUrl) return jpegResponse(jpeg, { 'content-disposition': 'attachment; filename="legacy-large.jpg"' })
+      throw new Error(`Unexpected URL: ${url}`)
+    })
+    const { manager } = createManager(network)
+    const legacyImage = { ...image('40', 'p2366473821'), fallbackUrl }
+
+    await manager.start({ movie, images: [legacyImage], rootDir: directory })
+    const done = await waitFor(manager, (snapshot) => snapshot.status === 'completed')
+
+    expect(done.counts).toMatchObject({ success: 1, failed: 0 })
+    // The fallback replaces the missing raw object within the same attempt without burning retries.
+    expect(done.items[0]).toMatchObject({ status: 'success', attempt: 1, savedFileName: 'legacy-large.jpg', errorCode: null })
+    expect(network.calls).toEqual([rawUrl, fallbackUrl])
+    expect((await readFile(join(directory, '银幕测试片', '剧照', 'legacy-large.jpg'))).equals(jpeg)).toBe(true)
+  })
 })
 

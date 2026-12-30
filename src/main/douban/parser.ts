@@ -186,6 +186,19 @@ export function deriveOriginalFromThumbnail(thumbnailUrl: string): string | null
   }
 }
 
+/** Derives Douban's largest resized image for fallback when the raw object is gone. */
+export function deriveLargeFromThumbnail(thumbnailUrl: string): string | null {
+  try {
+    const url = new URL(thumbnailUrl)
+    if (!/^img\d+\.doubanio\.com$/i.test(url.hostname)) return null
+    const match = /^\/view\/photo\/(s|m|l|raw|small|median|large|s_ratio|s_ratio_poster|m_ratio_poster|albumicon|photoicon)\/([^/]+)\/(.+)$/.exec(url.pathname)
+    if (!match) return null
+    return `https://img3.doubanio.com/view/photo/l/${match[2]}/${match[3]}`
+  } catch {
+    return null
+  }
+}
+
 function integerAttribute($: cheerio.CheerioAPI, element: object, name: string): number | null {
   const raw = $(element as never).attr(name)
   if (!raw || !/^\d+$/.test(raw)) return null
@@ -213,6 +226,8 @@ export function parsePhotoPage(html: string, category: ImageCategory, pageUrl: s
     if (!thumbnail) continue
     const explicitOriginal = emptyToNull(li.find('[data-original]').first().attr('data-original'))
     const originalUrl = explicitOriginal || deriveOriginalFromThumbnail(thumbnail)
+    const fallbackUrl = deriveLargeFromThumbnail(thumbnail)
+    const distinctFallbackUrl = fallbackUrl && fallbackUrl !== originalUrl ? fallbackUrl : null
     const href = anchor.attr('href') || ''
     let sourceUrl: string
     try {
@@ -237,6 +252,7 @@ export function parsePhotoPage(html: string, category: ImageCategory, pageUrl: s
         category,
         thumbnailUrl: thumbnail,
         originalUrl,
+        ...(distinctFallbackUrl ? { fallbackUrl: distinctFallbackUrl } : {}),
         sourceUrl,
         width: integerAttribute($, row, 'data-width'),
         height: integerAttribute($, row, 'data-height'),

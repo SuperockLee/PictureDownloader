@@ -55,6 +55,7 @@ describe('photo list adapter', () => {
     expect(parsed.images[0]).toMatchObject({
       id: 'douban-301',
       originalUrl: 'https://img1.doubanio.com/view/photo/raw/public/p301.jpg',
+      fallbackUrl: 'https://img3.doubanio.com/view/photo/l/public/p301.jpg',
       width: 2048,
       height: 1152
     })

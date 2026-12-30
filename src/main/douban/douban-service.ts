@@ -303,8 +303,15 @@ export class DoubanService {
       if (seen.has(raw.id) || !this.imageUrlAllowed(raw.thumbnailUrl)) continue
       seen.add(raw.id)
       const originalUrl = raw.originalUrl && this.imageUrlAllowed(raw.originalUrl) ? raw.originalUrl : null
+      const { fallbackUrl: rawFallbackUrl, ...rawWithoutFallback } = raw
+      const fallbackUrl = rawFallbackUrl && this.imageUrlAllowed(rawFallbackUrl) ? rawFallbackUrl : null
       const sourceUrl = this.sourceUrlAllowed(raw.sourceUrl) ? raw.sourceUrl : movie.detailUrl
-      images.push(MovieImageSchema.parse({ ...raw, originalUrl, sourceUrl }))
+      images.push(MovieImageSchema.parse({
+        ...rawWithoutFallback,
+        originalUrl,
+        ...(fallbackUrl ? { fallbackUrl } : {}),
+        sourceUrl
+      }))
     }
     const safeMovie: Movie = {
       ...movie,

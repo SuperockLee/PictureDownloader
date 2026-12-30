@@ -87,6 +87,19 @@ function reliableThumbnailUrl(rawUrl: string): string {
   return rawUrl
 }
 
+function stableLargeAssetUrl(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl)
+    if (!/(^|\.)doubanio\.com$/i.test(url.hostname)) return rawUrl
+    const match = /^\/view\/photo\/(?:l|large)\/(public|movie_poster|celebrity)\/([^/]+)$/.exec(url.pathname)
+    if (!match) return rawUrl
+    // img1's resized-large object can be absent for older photos; img3 consistently serves the same /l/ object.
+    return `https://img3.doubanio.com/view/photo/l/${match[1]}/${match[2]}`
+  } catch {
+    return rawUrl
+  }
+}
+
 function parseYear(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined) return null
   const match = /(?:18|19|20|21)\d{2}/.exec(String(value))
@@ -157,6 +170,9 @@ export function parseMobilePhotoPage(payload: unknown, category: ImageCategory, 
     const id = `douban-${String(photo.id)}`
     if (options.withTimestamps) timestamps[id] = photo.create_time?.trim() || null
     const originalUrl = rewriteAssetUrl(publicOriginalFromStableAsset(photo.image), options)
+    const largeUrl = photo.image.large?.url?.trim()
+    const fallbackUrl = rewriteAssetUrl(largeUrl ? stableLargeAssetUrl(largeUrl) : null, options)
+    const distinctFallbackUrl = fallbackUrl && fallbackUrl !== originalUrl ? fallbackUrl : null
     const dimensions = photo.image.raw && typeof photo.image.raw === 'object'
       ? photo.image.raw
       : (photo.image.large ?? photo.image.small ?? photo.image.normal ?? null)
@@ -166,6 +182,7 @@ export function parseMobilePhotoPage(payload: unknown, category: ImageCategory, 
         category,
         thumbnailUrl: rewriteAssetUrl(thumbnailUrl, options) as string,
         originalUrl,
+        ...(distinctFallbackUrl ? { fallbackUrl: distinctFallbackUrl } : {}),
         sourceUrl: photo.url || `https://movie.douban.com/photos/photo/${String(photo.id)}/`,
         width: dimensions?.width ?? null,
         height: dimensions?.height ?? null,

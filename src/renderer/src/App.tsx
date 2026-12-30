@@ -578,7 +578,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
               <div className="movie-title-block">
                 <div className="movie-kicker">DOUBAN SUBJECT · {movieInfo.id}</div>
                 <h2>{movieInfo.name}</h2>
-                <div className="movie-meta">{movieInfo.year && <span>{movieInfo.year}</span>}<span>{parsed.images.length} 张图片</span><span>仅下载原图</span></div>
+                <div className="movie-meta">{movieInfo.year && <span>{movieInfo.year}</span>}<span>{parsed.images.length} 张图片</span><span>原图优先，缺失时保存最大尺寸图</span></div>
               </div>
               <button className="source-link" onClick={() => { const first = parsed.images[0]; if (first) void openSource(first) }}><LinkOutlined /> 来源页面</button>
             </div>
@@ -589,7 +589,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
               <div className="movie-title-block">
                 <div className="movie-kicker">DOUBAN PERSON · {personInfo.id}</div>
                 <h2>{personInfo.name}</h2>
-                <div className="movie-meta">{personInfo.englishName && <span>{personInfo.englishName}</span>}<span>{parsed.images.length} 张图片</span><span>仅下载原图</span></div>
+                <div className="movie-meta">{personInfo.englishName && <span>{personInfo.englishName}</span>}<span>{parsed.images.length} 张图片</span><span>原图优先，缺失时保存最大尺寸图</span></div>
               </div>
               <button className="source-link" onClick={() => { const first = parsed.images[0]; if (first) void openSource(first) }}><LinkOutlined /> 人物来源页</button>
             </div>
@@ -600,7 +600,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
               <div className="movie-title-block">
                 <div className="movie-kicker">DOUBAN ALBUM · {albumInfo.id}</div>
                 <h2>{albumInfo.name}</h2>
-                <div className="movie-meta"><span>{parsed.images.length} 张图片</span><span>仅下载原图</span><span>直接保存到相册同名文件夹</span></div>
+                <div className="movie-meta"><span>{parsed.images.length} 张图片</span><span>原图优先，缺失时保存最大尺寸图</span><span>直接保存到相册同名文件夹</span></div>
               </div>
               <button className="source-link" onClick={() => { const first = parsed.images[0]; if (first) void openSource(first) }}><LinkOutlined /> 相册来源页</button>
             </div>
@@ -783,7 +783,7 @@ function AppContent({ uiTheme, setThemeLocation }: { uiTheme: UiTheme; setThemeL
       {parsed && (
         <footer className="action-dock">
           <div className="dock-inner">
-            <div className="dock-selection"><span className="selection-count" data-testid="selected-count">{selected.size}</span><div><strong>已选图片</strong><small>只保存原图，不使用缩略图替代</small></div></div>
+            <div className="dock-selection"><span className="selection-count" data-testid="selected-count">{selected.size}</span><div><strong>已选图片</strong><small>原图优先，原图缺失时保存最大可用尺寸</small></div></div>
             <div className="dock-divider" />
             <div className="dock-directory">
               <div className="directory-copy"><span><FolderOpenOutlined /> 保存到</span><Tooltip title={rootDir || '尚未选择目录'}><strong data-testid="save-directory">{rootDir || '请选择保存目录'}</strong></Tooltip></div>

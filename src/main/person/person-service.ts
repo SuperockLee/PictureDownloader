@@ -176,9 +176,12 @@ export class PersonService {
     const images: MovieImage[] = []
     for (const raw of rawImages) {
       if (!this.imageAllowed(raw.thumbnailUrl)) continue
+      const { fallbackUrl: rawFallbackUrl, ...rawWithoutFallback } = raw
+      const fallbackUrl = rawFallbackUrl && this.imageAllowed(rawFallbackUrl) ? rawFallbackUrl : null
       images.push(MovieImageSchema.parse({
-        ...raw,
+        ...rawWithoutFallback,
         originalUrl: this.imageAllowed(raw.originalUrl) ? raw.originalUrl : null,
+        ...(fallbackUrl ? { fallbackUrl } : {}),
         sourceUrl: this.sourceAllowed(raw.sourceUrl) ? raw.sourceUrl : person.detailUrl
       }))
     }

@@ -16,6 +16,7 @@ export const MovieImageSchema = z
     category: ImageCategorySchema,
     thumbnailUrl: z.string().min(1),
     originalUrl: z.string().min(1).nullable(),
+    fallbackUrl: z.string().min(1).max(4096).nullable().optional(),
     sourceUrl: z.string().min(1),
     width: z.number().int().positive().nullable(),
     height: z.number().int().positive().nullable(),

@@ -430,10 +430,14 @@ export class DownloadManager {
       this.markCancelled(item)
       return
     }
-    if (!item.image.originalUrl) {
+    const primaryUrl = item.image.originalUrl ?? item.image.fallbackUrl
+    if (!primaryUrl) {
       this.markFailed(item, new AppError('ORIGINAL_UNAVAILABLE', '这张图片没有可用的原图地址。'))
       return
     }
+    let downloadUrl = primaryUrl
+    // When the API already omitted raw, the first request is already the largest available image.
+    let fallbackTried = !item.image.originalUrl && Boolean(item.image.fallbackUrl)
 
     const itemController = new AbortController()
     let overallExpired = false
@@ -466,9 +470,9 @@ export class DownloadManager {
           headerTimer = setTimeout(() => {
             attemptController.abort(new AppError('NETWORK_TIMEOUT', '连接豆瓣原图服务超时。'))
           }, task.params.responseHeaderTimeoutMs)
-          const response = await this.network.fetch(item.image.originalUrl, {
+          const response = await this.network.fetch(downloadUrl, {
             signal: attemptController.signal,
-            headers: task.imageHeaders ? { ...task.imageHeaders } : doubanImageHeadersForUrl(item.image.originalUrl)
+            headers: task.imageHeaders ? { ...task.imageHeaders } : doubanImageHeadersForUrl(downloadUrl)
           })
           if (headerTimer) {
             clearTimeout(headerTimer)
@@ -484,7 +488,7 @@ export class DownloadManager {
             return
           }
           const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'))
-          const originalHost = (() => { try { return new URL(item.image.originalUrl!).hostname.toLowerCase() } catch { return '' } })()
+          const originalHost = (() => { try { return new URL(downloadUrl).hostname.toLowerCase() } catch { return '' } })()
           const isDoubanImage = originalHost === 'douban.com' || originalHost.endsWith('.douban.com') || originalHost.endsWith('.doubanio.com')
           if (isDoubanImage) this.requestGate?.noteThrottle(response.status, retryAfterMs)
           gateRelease?.()
@@ -567,7 +571,7 @@ export class DownloadManager {
             }
             const name = resolveOriginalFileName({
               contentDisposition: headers['content-disposition'] ?? null,
-              finalUrl: response.url || item.image.originalUrl,
+              finalUrl: response.url || downloadUrl,
               imageId: item.image.id,
               formatExtension: validated.extension
             })
@@ -593,6 +597,14 @@ export class DownloadManager {
             return
           }
           const normalized = this.normalizeAttemptError(error, attemptController, overallExpired)
+          const missingRawOriginal = normalized instanceof AppError && normalized.code === 'ORIGINAL_UNAVAILABLE' && normalized.context?.status === 404
+          if (!fallbackTried && item.image.fallbackUrl && item.image.fallbackUrl !== downloadUrl && missingRawOriginal) {
+            fallbackTried = true
+            downloadUrl = item.image.fallbackUrl
+            // The largest available image is an immediate substitute for this same attempt.
+            attempt -= 1
+            continue
+          }
           const failureCode = (normalized as { code?: unknown }).code
           const retryable =
             isRetryableHttpError(normalized) ||

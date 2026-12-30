@@ -35,13 +35,16 @@ describe('Douban mobile official API adapter', () => {
       category: 'still',
       thumbnailUrl: 'https://img1.doubanio.com/view/photo/s/public/p2635663142.jpg',
       originalUrl: 'https://img1.doubanio.com/view/photo/raw/public/p2635663142.jpg',
+      fallbackUrl: 'https://img3.doubanio.com/view/photo/l/public/p2635663142.jpg',
       width: 1168,
       height: 1600
     })
     expect(page.images[1].originalUrl).toBe('https://img1.doubanio.com/view/photo/raw/public/p456482220.jpg')
+    expect(page.images[1].fallbackUrl).toBe('https://img3.doubanio.com/view/photo/l/public/p456482220.jpg')
     const nextPage = parseMobilePhotoPage(fixtureJson('mobile-stills-page2.json'), 'still')
     // Canonicalizing img2 to img1 avoids both its doubled-bucket redirect and shard-level 403s.
     expect(nextPage.images[0].originalUrl).toBe('https://img1.doubanio.com/view/photo/raw/public/p490575120.jpg')
+    expect(nextPage.images[0].fallbackUrl).toBe('https://img3.doubanio.com/view/photo/l/public/p490575120.jpg')
   })
 
   it('ignores signed resized preview URLs when deriving poster and wallpaper originals', () => {
@@ -49,13 +52,15 @@ describe('Douban mobile official API adapter', () => {
     expect(poster).toMatchObject({
       category: 'poster',
       thumbnailUrl: 'https://img1.doubanio.com/view/photo/s/public/p480747492.jpg',
-      originalUrl: 'https://img1.doubanio.com/view/photo/raw/public/p480747492.jpg'
+      originalUrl: 'https://img1.doubanio.com/view/photo/raw/public/p480747492.jpg',
+      fallbackUrl: 'https://img3.doubanio.com/view/photo/l/public/p480747492.jpg'
     })
     const wallpaper = parseMobilePhotoPage(fixtureJson('mobile-wallpapers.json'), 'wallpaper').images[0]
     expect(wallpaper).toMatchObject({
       category: 'wallpaper',
       thumbnailUrl: 'https://img1.doubanio.com/view/photo/s/public/p1189287866.jpg',
-      originalUrl: 'https://img1.doubanio.com/view/photo/raw/public/p1189287866.jpg'
+      originalUrl: 'https://img1.doubanio.com/view/photo/raw/public/p1189287866.jpg',
+      fallbackUrl: 'https://img3.doubanio.com/view/photo/l/public/p1189287866.jpg'
     })
   })
 
