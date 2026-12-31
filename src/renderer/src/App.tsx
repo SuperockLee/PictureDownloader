@@ -81,14 +81,14 @@ const IDLE_SNAPSHOT: DownloadSnapshot = {
   rootDir: null,
   items: [],
   counts: EMPTY_COUNTS,
-  concurrency: 1,
+  concurrency: 3,
   startedAt: null,
   finishedAt: null,
   timing: { elapsedMs: 0, activeSince: null },
   error: null
 }
 
-const DEFAULT_SETTINGS: UISettings = { version: 1, recentDirectory: null, concurrency: 1, themeLocation: null, windowBounds: null }
+const DEFAULT_SETTINGS: UISettings = { version: 1, recentDirectory: null, concurrency: 3, themeLocation: null, windowBounds: null }
 const DEFAULT_AUTH: AuthStatus = { state: 'not_logged_in', persistent: true, hasSavedSession: false, message: null }
 const IMAGE_PAGE_SIZE = 24
 

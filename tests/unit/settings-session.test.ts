@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SafeLogger } from '../../src/main/app/logger'
 import { filterCookiesForDouban, SessionStore, type EncryptionPort, type PersistedCookie } from '../../src/main/auth/session-store'
 import { SettingsStore } from '../../src/main/settings/settings-store'
+import { DEFAULT_DOWNLOAD_PARAMS } from '../../src/shared/models'
 
 let directory: string
 beforeEach(async () => {
@@ -18,7 +19,7 @@ describe('SettingsStore', () => {
   it('uses valid defaults, persists allowed updates and reloads them', async () => {
     const path = join(directory, 'settings.json')
     const store = new SettingsStore(path)
-    expect(await store.get()).toMatchObject({ version: 1, recentDirectory: null, concurrency: 1, windowBounds: null })
+    expect(await store.get()).toMatchObject({ version: 1, recentDirectory: null, concurrency: 3, windowBounds: null })
     await store.update({ recentDirectory: directory, concurrency: 4 })
     const reloaded = new SettingsStore(path)
     expect(await reloaded.get()).toMatchObject({ recentDirectory: directory, concurrency: 4 })
@@ -29,7 +30,7 @@ describe('SettingsStore', () => {
     const path = join(directory, 'settings.json')
     await writeFile(path, '{not json')
     const store = new SettingsStore(path, () => 12345)
-    expect(await store.get()).toMatchObject({ concurrency: 1, recentDirectory: null })
+    expect(await store.get()).toMatchObject({ concurrency: 3, recentDirectory: null })
     expect(await readdir(directory)).toContain('settings.json.corrupt-12345.bak')
   })
 
@@ -45,6 +46,10 @@ describe('SettingsStore', () => {
     const location = { label: '乌鲁木齐', latitude: 43.8256, longitude: 87.6168 }
     expect(await store.update({ themeLocation: location })).toMatchObject({ themeLocation: location })
     expect(await new SettingsStore(path).get()).toMatchObject({ themeLocation: location })
+  })
+
+  it('uses the faster production download defaults while keeping bounded retries', () => {
+    expect(DEFAULT_DOWNLOAD_PARAMS).toMatchObject({ concurrency: 3, minIntervalMs: 600, maxRetries: 2 })
   })
 })
 

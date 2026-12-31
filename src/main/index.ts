@@ -131,7 +131,7 @@ async function bootstrap(): Promise<void> {
   const imageRequestGate = new AdaptiveRequestGate(
     config.fastDownloads
       ? { maxConcurrent: 10, minIntervalMs: 0, cooldownMs: 0 }
-      : { maxConcurrent: 2, minIntervalMs: 700, cooldownMs: 60_000 }
+      : { maxConcurrent: 4, minIntervalMs: 300, cooldownMs: 60_000 }
   )
   const search = new SearchService(network, config, imageRequestGate)
   const albums = new AlbumService(network, config)
